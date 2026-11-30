@@ -449,3 +449,47 @@ export async function fetchPublicTeamPhotoUrl(memberId: string): Promise<string 
   const payload = (await response.json().catch(() => null)) as { signedUrl?: string } | null
   return typeof payload?.signedUrl === 'string' ? payload.signedUrl : null
 }
+
+export const DEFAULT_TEAM_STRUCTURE_IMAGE =
+  '/assets/team/struktur_pengurus_kkn_desa_pringgasela_selatan.svg'
+
+/**
+ * Fetches the public structure photo url for KKN team.
+ * Checks group_settings first. If stored as file_id, requests signed url.
+ * Falls back to DEFAULT_TEAM_STRUCTURE_IMAGE.
+ */
+export async function fetchPublicTeamStructurePhoto(): Promise<string> {
+  try {
+    const { data, error } = await supabase
+      .from('group_settings')
+      .select('structure_photo_url, structure_photo_file_id')
+      .eq('id', 1)
+      .maybeSingle()
+
+    if (!error && data) {
+      if (data.structure_photo_url && data.structure_photo_url.trim()) {
+        return data.structure_photo_url.trim()
+      }
+
+      if (data.structure_photo_file_id) {
+        const url = `${env.VITE_SUPABASE_URL}/functions/v1/public-team-photo?type=structure`
+        const res = await fetch(url, {
+          method: 'GET',
+          headers: {
+            apikey: env.VITE_SUPABASE_PUBLISHABLE_KEY,
+          },
+        })
+        if (res.ok) {
+          const payload = (await res.json().catch(() => null)) as { signedUrl?: string } | null
+          if (payload?.signedUrl) {
+            return payload.signedUrl
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('Gagal memuat foto struktur kustom, menggunakan default:', err)
+  }
+
+  return DEFAULT_TEAM_STRUCTURE_IMAGE
+}

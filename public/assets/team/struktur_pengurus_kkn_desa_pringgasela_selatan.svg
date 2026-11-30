@@ -1,0 +1,199 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 820" width="1200" height="820">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FBF9F5"/>
+      <stop offset="50%" stop-color="#F5F2EB"/>
+      <stop offset="100%" stop-color="#ECE7DC"/>
+    </linearGradient>
+    <linearGradient id="headerGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2D4A3E"/>
+      <stop offset="100%" stop-color="#1F352C"/>
+    </linearGradient>
+    <filter id="cardShadow" x="-10%" y="-10%" width="120%" height="125%" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#1F2923" flood-opacity="0.08"/>
+    </filter>
+  </defs>
+
+  <!-- Background Base -->
+  <rect width="1200" height="820" fill="url(#bgGrad)"/>
+  <rect x="30" y="30" width="1140" height="760" rx="24" fill="#FFFFFF" stroke="#E2DDD2" stroke-width="2" filter="url(#cardShadow)"/>
+
+  <!-- Top Decorative Header Banner -->
+  <path d="M 30 54 Q 30 30 54 30 L 1146 30 Q 1170 30 1170 54 L 1170 145 L 30 145 Z" fill="url(#headerGrad)"/>
+
+  <text x="600" y="80" text-anchor="middle" font-family="'Plus Jakarta Sans', system-ui, -apple-system, sans-serif" font-size="24" font-weight="800" fill="#FFFFFF" letter-spacing="1.5">
+    STRUKTUR PENGURUS KKN MAHASISWA
+  </text>
+  <text x="600" y="110" text-anchor="middle" font-family="'Plus Jakarta Sans', system-ui, -apple-system, sans-serif" font-size="14" font-weight="600" fill="#D8E3DC" letter-spacing="1">
+    DESA PRINGGASELA SELATAN · UNIVERSITAS MATARAM 2026–2027
+  </text>
+
+  <!-- Connective Lines -->
+  <!-- DPL to Ketua -->
+  <line x1="600" y1="230" x2="600" y2="260" stroke="#A2B4A9" stroke-width="3" stroke-dasharray="6,4"/>
+  
+  <!-- Ketua to Horizontal Bus -->
+  <line x1="600" y1="350" x2="600" y2="385" stroke="#2D4A3E" stroke-width="3"/>
+  <!-- Horizontal Bus for Sekr & Bend -->
+  <line x1="360" y1="385" x2="840" y2="385" stroke="#2D4A3E" stroke-width="3"/>
+  <line x1="360" y1="385" x2="360" y2="415" stroke="#2D4A3E" stroke-width="3"/>
+  <line x1="840" y1="385" x2="840" y2="415" stroke="#2D4A3E" stroke-width="3"/>
+
+  <!-- Down to Division Bus -->
+  <line x1="600" y1="385" x2="600" y2="535" stroke="#2D4A3E" stroke-width="3"/>
+  <!-- Divisions Bus line -->
+  <line x1="180" y1="535" x2="1020" y2="535" stroke="#2D4A3E" stroke-width="3"/>
+  
+  <line x1="180" y1="535" x2="180" y2="565" stroke="#2D4A3E" stroke-width="2.5"/>
+  <line x1="460" y1="535" x2="460" y2="565" stroke="#2D4A3E" stroke-width="2.5"/>
+  <line x1="740" y1="535" x2="740" y2="565" stroke="#2D4A3E" stroke-width="2.5"/>
+  <line x1="1020" y1="535" x2="1020" y2="565" stroke="#2D4A3E" stroke-width="2.5"/>
+
+  <!-- ================= LEVEL 1: DPL ================= -->
+  <g transform="translate(450, 165)" filter="url(#cardShadow)">
+    <rect width="300" height="65" rx="12" fill="#F6F4EF" stroke="#C6B79B" stroke-width="2"/>
+    <rect x="10" y="-10" width="160" height="20" rx="6" fill="#93784E"/>
+    <text x="90" y="4" text-anchor="middle" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="9" font-weight="bold" fill="#FFFFFF" letter-spacing="0.8">
+      DOSEN PEMBIMBING
+    </text>
+    <text x="150" y="32" text-anchor="middle" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="13" font-weight="bold" fill="#232B28">
+      Lalu Muhammad Aby Dujana, M.Si.
+    </text>
+    <text x="150" y="49" text-anchor="middle" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="10" fill="#5A6561">
+      NIP. 198910222024061001 · DPL
+    </text>
+  </g>
+
+  <!-- ================= LEVEL 2: KETUA ================= -->
+  <g transform="translate(450, 260)" filter="url(#cardShadow)">
+    <rect width="300" height="90" rx="14" fill="#FFFFFF" stroke="#2D4A3E" stroke-width="2.5"/>
+    <rect x="15" y="-12" width="120" height="24" rx="6" fill="#2D4A3E"/>
+    <text x="75" y="4" text-anchor="middle" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11" font-weight="bold" fill="#FFFFFF" letter-spacing="1">
+      KETUA TIM
+    </text>
+    <text x="150" y="40" text-anchor="middle" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="16" font-weight="bold" fill="#1F352C">
+      Josua Ujung
+    </text>
+    <text x="150" y="59" text-anchor="middle" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11" font-weight="600" fill="#4D6257">
+      C1N02310035 · S1 Ilmu Kelautan
+    </text>
+    <text x="150" y="76" text-anchor="middle" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="10" fill="#7A8580">
+      Universitas Mataram
+    </text>
+  </g>
+
+  <!-- ================= LEVEL 3: SEKRETARIS & BENDAHARA ================= -->
+  <!-- Sekretaris -->
+  <g transform="translate(220, 415)" filter="url(#cardShadow)">
+    <rect width="280" height="82" rx="12" fill="#FFFFFF" stroke="#4D6257" stroke-width="2"/>
+    <rect x="15" y="-10" width="110" height="20" rx="5" fill="#4D6257"/>
+    <text x="70" y="4" text-anchor="middle" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="10" font-weight="bold" fill="#FFFFFF" letter-spacing="0.5">
+      SEKRETARIS
+    </text>
+    <text x="140" y="35" text-anchor="middle" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="14" font-weight="bold" fill="#232B28">
+      Dini Aminarti
+    </text>
+    <text x="140" y="53" text-anchor="middle" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="10.5" font-weight="500" fill="#4D6257">
+      B1D02310013 · S1 Peternakan
+    </text>
+    <text x="140" y="69" text-anchor="middle" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="9.5" fill="#7A8580">
+      Administrasi &amp; Kesekretariatan
+    </text>
+  </g>
+
+  <!-- Bendahara -->
+  <g transform="translate(700, 415)" filter="url(#cardShadow)">
+    <rect width="280" height="82" rx="12" fill="#FFFFFF" stroke="#4D6257" stroke-width="2"/>
+    <rect x="15" y="-10" width="110" height="20" rx="5" fill="#4D6257"/>
+    <text x="70" y="4" text-anchor="middle" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="10" font-weight="bold" fill="#FFFFFF" letter-spacing="0.5">
+      BENDAHARA
+    </text>
+    <text x="140" y="35" text-anchor="middle" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="14" font-weight="bold" fill="#232B28">
+      Tsaniatul Amni Alwan
+    </text>
+    <text x="140" y="53" text-anchor="middle" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="10.5" font-weight="500" fill="#4D6257">
+      C1K02310018 · S1 Budidaya Perairan
+    </text>
+    <text x="140" y="69" text-anchor="middle" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="9.5" fill="#7A8580">
+      Keuangan &amp; Logistik Dana
+    </text>
+  </g>
+
+  <!-- ================= LEVEL 4: 4 DIVISI BIDANG ================= -->
+  <!-- 1. Divisi Digital & Teknik -->
+  <g transform="translate(55, 565)" filter="url(#cardShadow)">
+    <rect width="250" height="185" rx="12" fill="#FBF9F5" stroke="#D5CEC2" stroke-width="1.5"/>
+    <rect width="250" height="28" rx="10" fill="#2D4A3E"/>
+    <text x="125" y="18" text-anchor="middle" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="10" font-weight="bold" fill="#FFFFFF">
+      DIVISI DIGITAL &amp; TEKNIK
+    </text>
+    
+    <text x="16" y="52" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11.5" font-weight="bold" fill="#1F2923">Abdul Habir Al Majdi</text>
+    <text x="16" y="67" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="9.5" fill="#5A6561">Teknik Elektro · F1B02310096</text>
+    <text x="16" y="81" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="9" font-weight="600" fill="#2D4A3E">Lead Developer &amp; IT Platform</text>
+
+    <line x1="16" y1="95" x2="234" y2="95" stroke="#E2DDD2" stroke-width="1"/>
+
+    <text x="16" y="118" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11.5" font-weight="bold" fill="#1F2923">M. Agits Haibatulloh</text>
+    <text x="16" y="133" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="9.5" fill="#5A6561">Arsitektur · F1E02310087</text>
+    <text x="16" y="147" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="9" font-weight="600" fill="#2D4A3E">Perancangan Fisik &amp; Tata Ruang</text>
+  </g>
+
+  <!-- 2. Divisi Hukum & Sosial -->
+  <g transform="translate(335, 565)" filter="url(#cardShadow)">
+    <rect width="250" height="185" rx="12" fill="#FBF9F5" stroke="#D5CEC2" stroke-width="1.5"/>
+    <rect width="250" height="28" rx="10" fill="#2D4A3E"/>
+    <text x="125" y="18" text-anchor="middle" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="10" font-weight="bold" fill="#FFFFFF">
+      DIVISI HUKUM &amp; SOSIAL
+    </text>
+    
+    <text x="16" y="52" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11.5" font-weight="bold" fill="#1F2923">Zidane Ath Thoriq</text>
+    <text x="16" y="67" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="9.5" fill="#5A6561">Ilmu Hukum · D1A02310472</text>
+    <text x="16" y="81" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="9" font-weight="600" fill="#2D4A3E">Advokasi Regulasi &amp; Legalitas</text>
+
+    <line x1="16" y1="95" x2="234" y2="95" stroke="#E2DDD2" stroke-width="1"/>
+
+    <text x="16" y="118" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11.5" font-weight="bold" fill="#1F2923">Mulia Oktaviani</text>
+    <text x="16" y="133" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="9.5" fill="#5A6561">Pendidikan Sosiologi · E1S02310066</text>
+    <text x="16" y="147" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="9" font-weight="600" fill="#2D4A3E">Kemitraan &amp; Dinamika Warga</text>
+  </g>
+
+  <!-- 3. Divisi Pendidikan & Budaya -->
+  <g transform="translate(615, 565)" filter="url(#cardShadow)">
+    <rect width="250" height="185" rx="12" fill="#FBF9F5" stroke="#D5CEC2" stroke-width="1.5"/>
+    <rect width="250" height="28" rx="10" fill="#2D4A3E"/>
+    <text x="125" y="18" text-anchor="middle" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="10" font-weight="bold" fill="#FFFFFF">
+      DIVISI PENDIDIKAN &amp; BAHASA
+    </text>
+    
+    <text x="16" y="52" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11.5" font-weight="bold" fill="#1F2923">Putu Sri Astiningsih</text>
+    <text x="16" y="67" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="9.5" fill="#5A6561">Pendidikan Matematika · E1R02310086</text>
+    <text x="16" y="81" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="9" font-weight="600" fill="#2D4A3E">Bimbingan Belajar &amp; Literasi</text>
+
+    <line x1="16" y1="95" x2="234" y2="95" stroke="#E2DDD2" stroke-width="1"/>
+
+    <text x="16" y="118" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11.5" font-weight="bold" fill="#1F2923">Asma Nadiya</text>
+    <text x="16" y="133" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="9.5" fill="#5A6561">Pendidikan Bahasa Indo · E1C02310145</text>
+    <text x="16" y="147" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="9" font-weight="600" fill="#2D4A3E">Dokumentasi Narasi &amp; Budaya</text>
+  </g>
+
+  <!-- 4. Divisi Pertanian & Lingkungan Hidup -->
+  <g transform="translate(895, 565)" filter="url(#cardShadow)">
+    <rect width="250" height="185" rx="12" fill="#FBF9F5" stroke="#D5CEC2" stroke-width="1.5"/>
+    <rect width="250" height="28" rx="10" fill="#2D4A3E"/>
+    <text x="125" y="18" text-anchor="middle" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="10" font-weight="bold" fill="#FFFFFF">
+      DIVISI PERTANIAN &amp; ALAM
+    </text>
+    
+    <text x="16" y="52" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11.5" font-weight="bold" fill="#1F2923">Nurul Ainun</text>
+    <text x="16" y="67" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="9.5" fill="#5A6561">Teknik Pertanian · J1B02310118</text>
+    <text x="16" y="81" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="9" font-weight="600" fill="#2D4A3E">Teknologi Pertanian &amp; Sanitasi</text>
+
+    <line x1="16" y1="95" x2="234" y2="95" stroke="#E2DDD2" stroke-width="1"/>
+
+    <text x="16" y="118" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="11" font-weight="bold" fill="#1F2923">Pemberdayaan Dusun</text>
+    <text x="16" y="133" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="9.5" fill="#5A6561">7 Dusun Binaan Terpadu</text>
+    <text x="16" y="147" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="9" font-weight="600" fill="#2D4A3E">Pengabdian Lapangan KKN</text>
+  </g>
+
+</svg>

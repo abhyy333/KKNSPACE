@@ -73,6 +73,8 @@ export interface GroupSettings {
   emergency_contact?: string | null
   important_notes?: string | null
   posko_photo_file_id?: string | null
+  structure_photo_file_id?: string | null
+  structure_photo_url?: string | null
 }
 
 export type WorkProgramStatus = 'planned' | 'ongoing' | 'completed' | 'cancelled'

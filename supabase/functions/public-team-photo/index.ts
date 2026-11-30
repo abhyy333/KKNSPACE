@@ -16,40 +16,61 @@ Deno.serve(async (req) => {
 
   try {
     let memberId = ''
+    let reqType = ''
     if (req.method === 'GET') {
       const url = new URL(req.url)
       memberId = (url.searchParams.get('memberId') || '').trim()
+      reqType = (url.searchParams.get('type') || '').trim()
     } else {
       const body = await req.json().catch(() => ({}))
       memberId = typeof body?.memberId === 'string' ? body.memberId.trim() : ''
-    }
-
-    if (!memberId || !UUID_REGEX.test(memberId)) {
-      return errorResponse('Parameter memberId tidak valid.', 400)
+      reqType = typeof body?.type === 'string' ? body.type.trim() : ''
     }
 
     const supabaseAdmin = getSupabaseAdmin()
 
-    // Strictly look up active directory record and use only its linked photo_file_id
-    const { data: member, error: memberErr } = await supabaseAdmin
-      .from('kkn_team_directory')
-      .select('id, photo_file_id, is_active')
-      .eq('id', memberId)
-      .eq('is_active', true)
-      .maybeSingle()
+    let fileIdToFetch: string | null = null
 
-    if (memberErr) {
-      return errorResponse(`Gagal membaca direktori tim: ${memberErr.message}`, 500)
-    }
+    if (reqType === 'structure') {
+      // Look up structure photo from group_settings
+      const { data: settings, error: settingsErr } = await supabaseAdmin
+        .from('group_settings')
+        .select('structure_photo_file_id')
+        .eq('id', 1)
+        .maybeSingle()
 
-    if (!member || !member.photo_file_id) {
-      return errorResponse('Foto profil publik anggota tidak tersedia.', 404)
+      if (settingsErr || !settings?.structure_photo_file_id) {
+        return errorResponse('Foto struktur organisasi tidak ditemukan.', 404)
+      }
+      fileIdToFetch = settings.structure_photo_file_id
+    } else {
+      if (!memberId || !UUID_REGEX.test(memberId)) {
+        return errorResponse('Parameter memberId tidak valid.', 400)
+      }
+
+      // Strictly look up active directory record and use only its linked photo_file_id
+      const { data: member, error: memberErr } = await supabaseAdmin
+        .from('kkn_team_directory')
+        .select('id, photo_file_id, is_active')
+        .eq('id', memberId)
+        .eq('is_active', true)
+        .maybeSingle()
+
+      if (memberErr) {
+        return errorResponse(`Gagal membaca direktori tim: ${memberErr.message}`, 500)
+      }
+
+      if (!member || !member.photo_file_id) {
+        return errorResponse('Foto profil publik anggota tidak tersedia.', 404)
+      }
+
+      fileIdToFetch = member.photo_file_id
     }
 
     const { data: fileObj, error: fileErr } = await supabaseAdmin
       .from('file_objects')
       .select('id, bucket_id, object_path, mime_type')
-      .eq('id', member.photo_file_id)
+      .eq('id', fileIdToFetch)
       .maybeSingle()
 
     if (fileErr) {
