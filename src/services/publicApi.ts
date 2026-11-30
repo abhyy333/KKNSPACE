@@ -450,46 +450,239 @@ export async function fetchPublicTeamPhotoUrl(memberId: string): Promise<string 
   return typeof payload?.signedUrl === 'string' ? payload.signedUrl : null
 }
 
-export const DEFAULT_TEAM_STRUCTURE_IMAGE =
-  '/assets/team/struktur_pengurus_kkn_desa_pringgasela_selatan.svg'
+// ─────────────────────────────────────────────
+// Struktur Pengurus KKN Organization Structure
+// ─────────────────────────────────────────────
 
-/**
- * Fetches the public structure photo url for KKN team.
- * Checks group_settings first. If stored as file_id, requests signed url.
- * Falls back to DEFAULT_TEAM_STRUCTURE_IMAGE.
- */
-export async function fetchPublicTeamStructurePhoto(): Promise<string> {
+export const DEFAULT_ORGANIZATION_STRUCTURE_URL =
+  '/assets/team/struktur-pengurus-kkn-desa-pringgasela-selatan.png'
+
+export const DEFAULT_TEAM_STRUCTURE_IMAGE = DEFAULT_ORGANIZATION_STRUCTURE_URL
+
+export interface OrganizationStructureData {
+  imageUrl: string
+  fileId: string | null
+  updatedAt: string | null
+  title: string
+  isCustom: boolean
+}
+
+export async function fetchPublicOrganizationStructure(): Promise<OrganizationStructureData> {
+  const fallbackResult: OrganizationStructureData = {
+    imageUrl: DEFAULT_ORGANIZATION_STRUCTURE_URL,
+    fileId: null,
+    updatedAt: null,
+    title: 'Struktur Pengurus KKN Desa Pringgasela Selatan',
+    isCustom: false,
+  }
+
+  // 1. Try reading from group_settings
   try {
-    const { data, error } = await supabase
+    const { data: settings } = await supabase
       .from('group_settings')
-      .select('structure_photo_url, structure_photo_file_id')
+      .select('organization_structure_url, organization_structure_file_id, structure_photo_url, structure_photo_file_id, important_notes, updated_at')
       .eq('id', 1)
       .maybeSingle()
 
-    if (!error && data) {
-      if (data.structure_photo_url && data.structure_photo_url.trim()) {
-        return data.structure_photo_url.trim()
+    if (settings) {
+      const explicitUrl =
+        ((settings as any).organization_structure_url as string | undefined) ||
+        ((settings as any).structure_photo_url as string | undefined)
+      const explicitFileId =
+        ((settings as any).organization_structure_file_id as string | undefined) ||
+        ((settings as any).structure_photo_file_id as string | undefined)
+
+      if (explicitUrl && explicitUrl.trim() !== '') {
+        return {
+          imageUrl: explicitUrl,
+          fileId: explicitFileId ?? null,
+          updatedAt: settings.updated_at,
+          title: 'Struktur Pengurus KKN Desa Pringgasela Selatan',
+          isCustom: explicitUrl !== DEFAULT_ORGANIZATION_STRUCTURE_URL,
+        }
       }
 
-      if (data.structure_photo_file_id) {
-        const url = `${env.VITE_SUPABASE_URL}/functions/v1/public-team-photo?type=structure`
-        const res = await fetch(url, {
-          method: 'GET',
-          headers: {
-            apikey: env.VITE_SUPABASE_PUBLISHABLE_KEY,
-          },
-        })
-        if (res.ok) {
-          const payload = (await res.json().catch(() => null)) as { signedUrl?: string } | null
-          if (payload?.signedUrl) {
-            return payload.signedUrl
+      // Check fallback marker in important_notes
+      if (settings.important_notes && settings.important_notes.includes('__KKN_ORG_STRUCTURE__:')) {
+        const match = settings.important_notes.match(/__KKN_ORG_STRUCTURE__:([^\s\n\r]+)/)
+        if (match && match[1]) {
+          const storedUrl = match[1].trim()
+          return {
+            imageUrl: storedUrl,
+            fileId: explicitFileId ?? null,
+            updatedAt: settings.updated_at,
+            title: 'Struktur Pengurus KKN Desa Pringgasela Selatan',
+            isCustom: storedUrl !== DEFAULT_ORGANIZATION_STRUCTURE_URL,
           }
         }
       }
     }
   } catch (err) {
-    console.warn('Gagal memuat foto struktur kustom, menggunakan default:', err)
+    console.warn('Gagal membaca struktur organisasi dari group_settings:', err)
   }
 
-  return DEFAULT_TEAM_STRUCTURE_IMAGE
+  // 2. Try published media_assets with category 'struktur_organisasi'
+  try {
+    const { data: media } = await supabase
+      .from('media_assets')
+      .select('id, file_id, cover_file_id, created_at, title')
+      .eq('category', 'struktur_organisasi')
+      .eq('publication_status', 'published')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+
+    if (media) {
+      const targetFileId = media.cover_file_id || media.file_id
+      if (targetFileId) {
+        const photoUrl = await fetchPublicDocumentationPhotoUrl(targetFileId, media.id)
+        if (photoUrl) {
+          return {
+            imageUrl: photoUrl,
+            fileId: targetFileId,
+            updatedAt: media.created_at,
+            title: media.title || 'Struktur Pengurus KKN Desa Pringgasela Selatan',
+            isCustom: true,
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('Gagal membaca struktur organisasi dari media_assets:', err)
+  }
+
+  return fallbackResult
 }
+
+export async function updateOrganizationStructure(params: {
+  file?: File | null
+  imageUrl?: string | null
+  resetToDefault?: boolean
+}): Promise<OrganizationStructureData> {
+  const { data: userData, error: userErr } = await supabase.auth.getUser()
+  if (userErr || !userData.user) {
+    throw new Error('Sesi login admin tidak valid. Silakan masuk ulang.')
+  }
+
+  if (params.resetToDefault) {
+    // Reset to default initial graphic
+    try {
+      await supabase
+        .from('group_settings')
+        .update({
+          organization_structure_url: DEFAULT_ORGANIZATION_STRUCTURE_URL,
+          structure_photo_url: DEFAULT_ORGANIZATION_STRUCTURE_URL,
+          organization_structure_file_id: null,
+          structure_photo_file_id: null,
+          updated_by: userData.user.id,
+          updated_at: new Date().toISOString(),
+        } as any)
+        .eq('id', 1)
+    } catch {
+      // Fallback notes cleanup
+    }
+
+    return {
+      imageUrl: DEFAULT_ORGANIZATION_STRUCTURE_URL,
+      fileId: null,
+      updatedAt: new Date().toISOString(),
+      title: 'Struktur Pengurus KKN Desa Pringgasela Selatan',
+      isCustom: false,
+    }
+  }
+
+  let finalUrl = params.imageUrl?.trim() || ''
+  let finalFileId: string | null = null
+
+  if (params.file) {
+    const { uploadPrivateFile } = await import('@/services/storageApi')
+    const fileObj = await uploadPrivateFile(params.file, 'documentation')
+    finalFileId = fileObj.id
+
+    // Insert into media_assets so public-documentation-photo can securely sign and serve it to visitors
+    try {
+      const { data: mediaAsset } = await supabase
+        .from('media_assets')
+        .insert({
+          title: 'Struktur Pengurus KKN Desa Pringgasela Selatan',
+          caption: 'Bagan Struktur Organisasi Resmi KKN Desa Pringgasela Selatan Periode 2026–2027',
+          category: 'struktur_organisasi',
+          file_id: fileObj.id,
+          cover_file_id: fileObj.id,
+          publication_status: 'published',
+          uploaded_by: userData.user.id,
+          published_by: userData.user.id,
+          published_at: new Date().toISOString(),
+        })
+        .select('id')
+        .single()
+
+      if (mediaAsset) {
+        const signed = await fetchPublicDocumentationPhotoUrl(fileObj.id, mediaAsset.id)
+        if (signed) {
+          finalUrl = signed
+        }
+      }
+    } catch (mediaErr) {
+      console.warn('Gagal mengaitkan ke media_assets:', mediaErr)
+    }
+  }
+
+  if (!finalUrl && !finalFileId) {
+    throw new Error('Berkas gambar atau URL struktur organisasi wajib disediakan.')
+  }
+
+  // Persist into group_settings
+  try {
+    const updatePayload: Record<string, any> = {
+      updated_by: userData.user.id,
+      updated_at: new Date().toISOString(),
+    }
+    if (finalUrl) {
+      updatePayload.organization_structure_url = finalUrl
+      updatePayload.structure_photo_url = finalUrl
+    }
+    if (finalFileId) {
+      updatePayload.organization_structure_file_id = finalFileId
+      updatePayload.structure_photo_file_id = finalFileId
+    }
+
+    const { error: updateErr } = await supabase
+      .from('group_settings')
+      .update(updatePayload)
+      .eq('id', 1)
+
+    if (updateErr) {
+      // Fallback: store URL in important_notes with marker if column does not exist
+      const { data: currentGs } = await supabase
+        .from('group_settings')
+        .select('important_notes')
+        .eq('id', 1)
+        .maybeSingle()
+
+      let notes = currentGs?.important_notes || ''
+      notes = notes.replace(/__KKN_ORG_STRUCTURE__:[^\s\n\r]+/g, '').trim()
+      notes = `${notes} __KKN_ORG_STRUCTURE__:${finalUrl}`.trim()
+
+      await supabase
+        .from('group_settings')
+        .update({
+          important_notes: notes,
+          updated_by: userData.user.id,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', 1)
+    }
+  } catch (err) {
+    console.error('Penyimpanan ke group_settings mengalami kendala:', err)
+  }
+
+  return {
+    imageUrl: finalUrl || DEFAULT_ORGANIZATION_STRUCTURE_URL,
+    fileId: finalFileId,
+    updatedAt: new Date().toISOString(),
+    title: 'Struktur Pengurus KKN Desa Pringgasela Selatan',
+    isCustom: true,
+  }
+}
+

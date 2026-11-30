@@ -12,7 +12,12 @@ import { BrandLogo } from '@/components/brand/BrandLogo'
 import {
   Save,
   RefreshCw,
+  Upload,
 } from 'lucide-react'
+import {
+  DEFAULT_ORGANIZATION_STRUCTURE_URL,
+} from '@/services/publicApi'
+import { EditOrganizationStructureModal } from '@/components/team/EditOrganizationStructureModal'
 
 export const AdminKknConfigPage: React.FC = () => {
   const { toast } = useToast()
@@ -31,6 +36,7 @@ export const AdminKknConfigPage: React.FC = () => {
   // Form State
   const [formData, setFormData] = useState<Partial<GroupSettings>>({})
   const [formErrors, setFormErrors] = useState<Record<string, string>>({})
+  const [editOrgModalOpen, setEditOrgModalOpen] = useState(false)
 
   useEffect(() => {
     if (settings) {
@@ -62,6 +68,8 @@ export const AdminKknConfigPage: React.FC = () => {
         emergency_contact: settings.emergency_contact || '',
         important_notes: settings.important_notes || '',
         posko_description: settings.posko_description || '',
+        organization_structure_url:
+          settings.organization_structure_url || DEFAULT_ORGANIZATION_STRUCTURE_URL,
       })
     }
   }, [settings])
@@ -471,6 +479,56 @@ export const AdminKknConfigPage: React.FC = () => {
             </CardContent>
           </Card>
 
+          {/* Section E: Struktur Pengurus KKN */}
+          <Card className="bg-white">
+            <CardHeader className="p-5 pb-3 border-b border-warm-200">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <CardTitle className="text-sm font-serif font-semibold text-charcoal">
+                    <span>E. Bagan Struktur Pengurus KKN</span>
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    Foto bagan struktur organisasi pengurus yang ditampilkan secara publik pada halaman Tim KKN.
+                  </CardDescription>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setEditOrgModalOpen(true)}
+                  className="text-xs gap-1.5 border-sage-300 bg-sage-50 text-sage-800 hover:bg-sage-100 self-start sm:self-auto shrink-0"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>Ganti Foto / Upload</span>
+                </Button>
+              </div>
+            </CardHeader>
+
+            <CardContent className="p-5 space-y-4 text-xs">
+              <div className="flex flex-col md:flex-row items-center gap-6 p-4 rounded-xl border border-warm-200 bg-warm-50/50">
+                <div className="w-full md:w-80 h-48 rounded-lg border border-warm-300 bg-white p-2 flex items-center justify-center overflow-hidden shrink-0">
+                  <img
+                    src={formData.organization_structure_url || DEFAULT_ORGANIZATION_STRUCTURE_URL}
+                    alt="Bagan Struktur Pengurus KKN"
+                    className="max-h-full max-w-full object-contain"
+                  />
+                </div>
+                <div className="flex-1 space-y-2 w-full">
+                  <label className="font-semibold text-charcoal block">Tautan URL Berkas Bagan</label>
+                  <Input
+                    value={formData.organization_structure_url || ''}
+                    onChange={(e) => handleChange('organization_structure_url', e.target.value)}
+                    placeholder="/assets/team/struktur-pengurus-kkn-desa-pringgasela-selatan.png"
+                    className="text-xs font-mono"
+                  />
+                  <p className="text-[11px] text-charcoal-muted leading-relaxed">
+                    Bagan ini ditampilkan utuh dengan <code>object-fit: contain</code> tanpa dipotong. Pengunjung dapat mengeklik bagan untuk membuka tampilan besar (lightbox).
+                  </p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
           {/* Submit Footer */}
           <div className="flex items-center justify-between pt-2">
             <span className="text-[11px] text-charcoal-muted">
@@ -491,6 +549,20 @@ export const AdminKknConfigPage: React.FC = () => {
           </div>
         </form>
       )}
+
+      {/* Admin Edit Modal */}
+      <EditOrganizationStructureModal
+        open={editOrgModalOpen}
+        onClose={() => {
+          setEditOrgModalOpen(false)
+          refetch()
+        }}
+        currentImageUrl={formData.organization_structure_url || DEFAULT_ORGANIZATION_STRUCTURE_URL}
+        isCustom={
+          Boolean(formData.organization_structure_url) &&
+          formData.organization_structure_url !== DEFAULT_ORGANIZATION_STRUCTURE_URL
+        }
+      />
     </div>
   )
 }
