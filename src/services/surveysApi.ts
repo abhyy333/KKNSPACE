@@ -1,5 +1,4 @@
 import { supabase } from '@/lib/supabase'
-import { dispatchPendingPushNotifications } from '@/services/notificationsApi'
 import type {
   SurveyForm,
   SurveyField,
@@ -556,10 +555,6 @@ export async function submitSurveyResponse(input: {
     if (ansError) {
       throw new Error(`Gagal menyimpan jawaban survei: ${ansError.message}`)
     }
-  }
-
-  if (input.status === 'submitted' || !input.status) {
-    void dispatchPendingPushNotifications()
   }
 
   return response as SurveyResponse

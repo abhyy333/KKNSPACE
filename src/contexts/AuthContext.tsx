@@ -1,7 +1,6 @@
 import React, { createContext, useContext, useEffect, useState, useRef, useCallback } from 'react'
 import type { Session, User } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
-import { cleanupDevicePushOnLogout } from '@/lib/webPush'
 import type { Profile, Membership } from '@/types/database'
 
 export interface AuthContextType {
@@ -209,7 +208,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Sign out function
   const signOut = async () => {
-    await cleanupDevicePushOnLogout()
     currentRequestIdRef.current++
     setProfile(null)
     setIsSuperAdmin(false)

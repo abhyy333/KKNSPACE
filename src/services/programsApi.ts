@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import { supabase } from '@/lib/supabase'
-import { dispatchPendingPushNotifications } from './notificationsApi'
 import type {
   ProgramAssignment,
   ProgramAssignmentType,
@@ -128,8 +127,6 @@ export async function createWorkProgram(
     throw new Error(`Gagal menambahkan program kerja: ${error.message}`)
   }
 
-  void dispatchPendingPushNotifications()
-
   return data as WorkProgram
 }
 
@@ -164,8 +161,6 @@ export async function updateWorkProgram(
   if (error) {
     throw new Error(`Gagal memperbarui program kerja: ${error.message}`)
   }
-
-  void dispatchPendingPushNotifications()
 
   return data as WorkProgram
 }
@@ -260,7 +255,6 @@ export async function createTask(
     if (assignErr) {
       throw new Error(`Tugas dibuat tetapi penugasan gagal: ${assignErr.message}`)
     }
-    void dispatchPendingPushNotifications()
   }
 
   return taskData as TaskItem
@@ -315,8 +309,6 @@ export async function updateTask(
     }
   }
 
-  void dispatchPendingPushNotifications()
-
   return data as TaskItem
 }
 
@@ -332,8 +324,6 @@ export async function updateTaskStatusOnly(
   if (error) {
     throw new Error(`Gagal mengubah status tugas: ${error.message}`)
   }
-
-  void dispatchPendingPushNotifications()
 }
 
 export async function deleteTask(taskId: string): Promise<void> {

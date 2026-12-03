@@ -1,7 +1,6 @@
 import { z } from 'zod'
 import { supabase } from '@/lib/supabase'
 import { uploadPrivateFile } from './storageApi'
-import { dispatchPendingPushNotifications } from './notificationsApi'
 import type {
   CalendarEvent,
   DutyShift,
@@ -396,8 +395,6 @@ export async function createCalendarEvent(
     new_value: parsed.publicationStatus || 'internal',
   })
 
-  void dispatchPendingPushNotifications()
-
   return eventData as CalendarEvent
 }
 
@@ -464,8 +461,6 @@ export async function updateCalendarEvent(
     old_value: null,
     new_value: 'Agenda diperbarui oleh pengguna',
   })
-
-  void dispatchPendingPushNotifications()
 
   return eventData as CalendarEvent
 }
@@ -566,8 +561,6 @@ export async function updateAgendaPublicationStatus(
     old_value: null,
     new_value: status,
   })
-
-  void dispatchPendingPushNotifications()
 }
 
 export async function updateAgendaExecutionStatus(
@@ -593,8 +586,6 @@ export async function updateAgendaExecutionStatus(
     old_value: null,
     new_value: status,
   })
-
-  void dispatchPendingPushNotifications()
 }
 
 export async function fetchLinkedDocumentations(agendaId: string) {
@@ -681,8 +672,6 @@ export async function createDutyDocumentation(input: {
       })
     }
   }
-
-  void dispatchPendingPushNotifications()
 
   return shift as DutyShift
 }

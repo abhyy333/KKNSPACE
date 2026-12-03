@@ -79,61 +79,6 @@ export interface GroupSettings {
   structure_photo_file_id?: string | null
 }
 
-export type NotificationCategory =
-  | 'agenda'
-  | 'announcement'
-  | 'task'
-  | 'approval'
-  | 'workspace'
-
-export type PushStatus = 'pending' | 'sending' | 'sent' | 'skipped' | 'failed'
-
-export interface WorkspaceNotification {
-  id: string
-  user_id: string
-  actor_id: string | null
-  category: NotificationCategory
-  event_key: string
-  title: string
-  body: string
-  action_url: string
-  entity_type: string | null
-  entity_id: string | null
-  metadata: Record<string, unknown>
-  is_read: boolean
-  read_at: string | null
-  push_status: PushStatus
-  push_sent_at: string | null
-  created_at: string
-}
-
-export interface NotificationPreferences {
-  user_id: string
-  push_enabled: boolean
-  category_agenda: boolean
-  category_announcement: boolean
-  category_task: boolean
-  category_approval: boolean
-  category_workspace: boolean
-  updated_at: string
-}
-
-export type PushPlatform = 'desktop' | 'android' | 'ios' | 'unknown'
-
-export interface PushSubscriptionRecord {
-  id: string
-  user_id: string
-  endpoint: string
-  device_label: string | null
-  platform: PushPlatform
-  user_agent: string | null
-  is_active: boolean
-  last_used_at: string | null
-  last_error: string | null
-  created_at: string
-  updated_at: string
-}
-
 export type WorkProgramStatus = 'planned' | 'ongoing' | 'completed' | 'cancelled'
 export type PublicationStatus = 'draft' | 'published' | 'archived'
 export type TaskStatus = 'todo' | 'in_progress' | 'done' | 'cancelled'

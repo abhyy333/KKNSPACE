@@ -1,5 +1,4 @@
 import { supabase } from '@/lib/supabase'
-import { dispatchPendingPushNotifications } from './notificationsApi'
 import type {
   Meeting,
   MeetingAgendaItem,
@@ -184,8 +183,6 @@ export async function createMeeting(input: CreateMeetingInput): Promise<Meeting>
       await supabase.from('meeting_attendees').insert(attendeeRows)
     }
   }
-
-  void dispatchPendingPushNotifications()
 
   return meeting as Meeting
 }
