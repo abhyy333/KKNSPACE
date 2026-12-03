@@ -12,6 +12,8 @@ import type {
   FinanceCategory,
   FinanceTransaction,
   FinanceBook,
+  FinanceResetRequest,
+  FinanceResetPrecheck,
   WorkspaceMemberSummary,
 } from '@/types/database'
 
@@ -90,8 +92,8 @@ export interface FinanceAttachmentWithFile extends FinanceAttachment {
 export interface FinanceLedgerData {
   categories: FinanceCategory[]
   transactions: FinanceTransaction[]
-  books: FinanceBook[]
   activeBook: FinanceBook | null
+  resetRequests: FinanceResetRequest[]
   attachmentsByTransaction: Record<string, FinanceAttachmentWithFile[]>
   membersById: Record<string, WorkspaceMemberSummary>
 }
@@ -105,43 +107,54 @@ async function getCurrentUserId(): Promise<string> {
 }
 
 export async function fetchFinanceLedgerData(): Promise<FinanceLedgerData> {
-  const [categoriesRes, transactionsRes, attachmentsRes, membersRes, booksRes] = await Promise.all([
-    supabase
-      .from('finance_categories')
-      .select('id, name, type, is_active, created_at')
-      .order('type', { ascending: true })
-      .order('name', { ascending: true }),
-    supabase
-      .from('finance_transactions')
-      .select(
-        'id, category_id, type, amount, description, transaction_date, recorded_by, reversal_of_transaction_id, correction_reason, book_id, is_archived, spending_purpose, recipient_or_vendor, program_id, created_at'
-      )
-      .order('transaction_date', { ascending: false })
-      .order('created_at', { ascending: false }),
-    supabase
-      .from('finance_attachments')
-      .select('id, transaction_id, file_id, created_at')
-      .order('created_at', { ascending: true }),
-    supabase.rpc('get_workspace_members'),
-    supabase
-      .from('finance_books')
-      .select('*')
-      .order('book_number', { ascending: false }),
-  ])
+  const [categoriesRes, transactionsRes, attachmentsRes, membersRes, activeBookRes, resetRequestsRes] =
+    await Promise.all([
+      supabase
+        .from('finance_categories')
+        .select('id, name, type, is_active, created_at')
+        .order('type', { ascending: true })
+        .order('name', { ascending: true }),
+      supabase
+        .from('finance_transactions')
+        .select(
+          'id, category_id, type, amount, description, transaction_date, recorded_by, reversal_of_transaction_id, correction_reason, book_id, is_archived, spending_purpose, recipient_or_vendor, program_id, created_at'
+        )
+        .eq('is_archived', false)
+        .order('transaction_date', { ascending: false })
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('finance_attachments')
+        .select('id, transaction_id, file_id, created_at')
+        .order('created_at', { ascending: true }),
+      supabase.rpc('get_workspace_members'),
+      supabase
+        .from('finance_books')
+        .select('*')
+        .eq('status', 'active')
+        .order('book_number', { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      supabase
+        .from('finance_reset_requests')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(20),
+    ])
 
   const firstError =
     categoriesRes.error ||
     transactionsRes.error ||
     attachmentsRes.error ||
     membersRes.error ||
-    booksRes.error
+    activeBookRes.error ||
+    resetRequestsRes.error
 
   if (firstError) {
     throw new Error(`Gagal memuat data keuangan: ${firstError.message}`)
   }
 
-  const books = (booksRes.data as FinanceBook[]) ?? []
-  const activeBook = books.find((b) => b.status === 'active') || books[0] || null
+  const activeBook = (activeBookRes.data as FinanceBook | null) ?? null
+  const resetRequests = (resetRequestsRes.data as FinanceResetRequest[]) ?? []
 
   const attachments = (attachmentsRes.data as FinanceAttachment[]) ?? []
   const fileMap = new Map<string, FileObject>()
@@ -184,8 +197,8 @@ export async function fetchFinanceLedgerData(): Promise<FinanceLedgerData> {
   return {
     categories: (categoriesRes.data as FinanceCategory[]) ?? [],
     transactions: (transactionsRes.data as FinanceTransaction[]) ?? [],
-    books,
     activeBook,
+    resetRequests,
     attachmentsByTransaction,
     membersById,
   }
@@ -366,51 +379,64 @@ export async function createFinanceReversal(params: {
   return data as FinanceTransaction
 }
 
-export interface ResetFinanceLedgerResult {
-  success: boolean
-  message: string
-  archived_book: {
-    id: string
-    book_number: number
-    snapshot_transaction_count: number
-    snapshot_total_income: number
-    snapshot_total_expense: number
-    snapshot_final_balance: number
+export async function fetchFinanceResetPrecheck(): Promise<FinanceResetPrecheck> {
+  const { data, error } = await supabase.rpc('get_finance_reset_precheck')
+  if (error || !data) {
+    throw new Error(`Gagal memeriksa kesiapan reset keuangan: ${error?.message || 'Unknown error'}`)
   }
-  new_book: {
-    id: string
-    book_number: number
-    title: string
-    initial_balance: number
-  }
+  return data as FinanceResetPrecheck
 }
 
-export async function resetFinanceLedger(params: {
-  newInitialBalance: number
-  notes?: string
-}): Promise<ResetFinanceLedgerResult> {
-  if (
-    typeof params.newInitialBalance !== 'number' ||
-    !Number.isFinite(params.newInitialBalance) ||
-    params.newInitialBalance < 0
-  ) {
-    throw new Error('Saldo awal buku kas baru harus berupa angka numerik valid (minimal Rp 0).')
+export async function requestFinanceReset(params: {
+  reason: string
+  idempotencyKey: string
+}): Promise<FinanceResetRequest> {
+  const cleanReason = params.reason.trim()
+  if (cleanReason.length < 5) {
+    throw new Error('Alasan reset keuangan wajib diisi (minimal 5 karakter).')
   }
 
-  const cleanNotes = params.notes && typeof params.notes === 'string' && params.notes.trim() !== ''
-    ? params.notes.trim()
-    : null
+  const { data, error } = await supabase.rpc('request_finance_reset', {
+    p_reason: cleanReason,
+    p_idempotency_key: params.idempotencyKey,
+  })
 
-  const { data, error } = await supabase.rpc('reset_finance_ledger', {
-    p_new_initial_balance: params.newInitialBalance,
+  if (error || !data) {
+    throw new Error(`Gagal mengajukan reset keuangan: ${error?.message || 'Unknown error'}`)
+  }
+
+  return data as FinanceResetRequest
+}
+
+export async function reviewFinanceResetRequest(params: {
+  requestId: string
+  decision: 'approved' | 'rejected'
+  notes?: string
+}): Promise<FinanceResetRequest> {
+  const cleanNotes = params.notes?.trim() || null
+  const { data, error } = await supabase.rpc('review_finance_reset_request', {
+    p_request_id: params.requestId,
+    p_decision: params.decision,
     p_notes: cleanNotes,
   })
 
-  if (error) {
-    throw new Error(`Gagal melakukan reset keuangan: ${error.message}`)
+  if (error || !data) {
+    throw new Error(`Gagal memproses keputusan reset: ${error?.message || 'Unknown error'}`)
   }
 
-  return data as ResetFinanceLedgerResult
+  return data as FinanceResetRequest
+}
+
+export async function cancelFinanceResetRequest(requestId: string): Promise<FinanceResetRequest> {
+  const { data, error } = await supabase.rpc('cancel_finance_reset_request', {
+    p_request_id: requestId,
+  })
+
+  if (error || !data) {
+    throw new Error(`Gagal membatalkan pengajuan reset: ${error?.message || 'Unknown error'}`)
+  }
+
+  return data as FinanceResetRequest
 }
 
 export async function updateFinanceTransactionClassification(params: {

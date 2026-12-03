@@ -16,12 +16,10 @@ import {
   RefreshCw,
   ShieldCheck,
   Download,
-  Archive,
   PieChart,
   BookOpen,
   Sparkles,
 } from 'lucide-react'
-import { Modal } from '@/components/ui/dialog'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -31,7 +29,12 @@ import { useToast } from '@/components/ui/toast'
 import { useAuth } from '@/hooks/useAuth'
 import { supabase } from '@/lib/supabase'
 import { getLocalDateKey } from '@/services/dashboardApi'
-import { fetchFinanceLedgerData, resetFinanceLedger } from '@/services/financeApi'
+import {
+  cancelFinanceResetRequest,
+  fetchFinanceLedgerData,
+  requestFinanceReset,
+  reviewFinanceResetRequest,
+} from '@/services/financeApi'
 import { getPrivateFileSignedUrl } from '@/services/storageApi'
 import {
   computeFinanceSummaryAndRecap,
@@ -45,6 +48,7 @@ import { FinanceTransactionModal } from '@/components/workspace/FinanceTransacti
 import { FinanceCategoryModal } from '@/components/workspace/FinanceCategoryModal'
 import { FinanceReversalModal } from '@/components/workspace/FinanceReversalModal'
 import { FinanceResetModal } from '@/components/workspace/FinanceResetModal'
+import { FinanceResetApprovalSection } from '@/components/workspace/FinanceResetApprovalSection'
 import { FinanceReclassifyModal } from '@/components/workspace/FinanceReclassifyModal'
 import { FinanceExpenditureAnalytics } from '@/components/workspace/FinanceExpenditureAnalytics'
 import type { FinanceCategory, FinanceTransaction, WorkspaceMemberSummary } from '@/types/database'
@@ -65,9 +69,15 @@ const PERIOD_MODES: { value: FinanceRecapPeriodMode; label: string }[] = [
 export const FinancePage: React.FC = () => {
   const { toast } = useToast()
   const queryClient = useQueryClient()
-  const { membership, isSuperAdmin } = useAuth()
-  const canManageFinance =
-    isSuperAdmin || (membership?.status === 'active' && membership.role === 'bendahara')
+  const { user, membership, isSuperAdmin } = useAuth()
+  const isActiveAdmin =
+    isSuperAdmin || (membership?.status === 'active' && (membership.role as string) === 'admin')
+  const isActiveBendahara =
+    membership?.status === 'active' && membership.role === 'bendahara'
+  const isActiveKetua =
+    membership?.status === 'active' && membership.role === 'ketua'
+  const canManageFinance = isSuperAdmin || isActiveBendahara
+  const canRequestReset = isActiveAdmin || isActiveBendahara
 
   const todayStr = getLocalDateKey()
 
@@ -81,10 +91,6 @@ export const FinancePage: React.FC = () => {
   const [reversalTarget, setReversalTarget] = useState<FinanceTransaction | null>(null)
   const [reclassifyTarget, setReclassifyTarget] = useState<FinanceTransaction | null>(null)
   const [openingFileId, setOpeningFileId] = useState<string | null>(null)
-
-  // Historical Archive Viewing State (null = Buku Kas Utama Langsung)
-  const [viewingArchiveBookId, setViewingArchiveBookId] = useState<string | null>(null)
-  const [isArchiveHistoryOpen, setIsArchiveHistoryOpen] = useState<boolean>(false)
 
   // Filters
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
@@ -128,25 +134,22 @@ export const FinancePage: React.FC = () => {
 
   const categories = ledger?.categories ?? EMPTY_CATEGORIES
   const transactions = ledger?.transactions ?? EMPTY_TRANSACTIONS
-  const books = ledger?.books ?? []
-  const activeBook = ledger?.activeBook ?? books.find((b) => b.status === 'active') ?? null
-  const archivedBooks = useMemo(() => books.filter((b) => b.status === 'archived'), [books])
+  const activeBook = ledger?.activeBook ?? null
+  const resetRequests = ledger?.resetRequests ?? []
+  const hasPendingReset = resetRequests.some(
+    (r) => r.status === 'pending' || r.status === 'approved'
+  )
   const attachmentsByTransaction = ledger?.attachmentsByTransaction ?? {}
   const membersById = ledger?.membersById ?? EMPTY_MEMBERS
 
-  const isViewingArchive = Boolean(viewingArchiveBookId)
-  const viewingArchiveBook = isViewingArchive
-    ? books.find((b) => b.id === viewingArchiveBookId) || null
-    : null
-
-  // Filter transactions belonging to current cash book
-  const scopedTransactions = useMemo(() => {
-    if (viewingArchiveBookId) {
-      return transactions.filter((t) => t.book_id === viewingArchiveBookId)
-    }
-    // Main active cash book: all transactions belonging to the active KKN execution
-    return transactions.filter((t) => !t.is_archived || (activeBook && t.book_id === activeBook.id))
-  }, [transactions, viewingArchiveBookId, activeBook])
+  // Single active cash book period: only active non-archived transactions
+  const scopedTransactions = useMemo(
+    () =>
+      transactions.filter(
+        (t) => !t.is_archived && (!activeBook || t.book_id === activeBook.id)
+      ),
+    [transactions, activeBook]
+  )
 
   const categoryById = useMemo(() => {
     const map = new Map<string, (typeof categories)[number]>()
@@ -317,21 +320,6 @@ export const FinancePage: React.FC = () => {
             </Badge>
           </div>
 
-          {/* Simple History / Archive Access if historical archives exist */}
-          {archivedBooks.length > 0 && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setIsArchiveHistoryOpen(true)}
-              className="text-xs h-8 gap-1.5 border-warm-300 bg-white hover:bg-warm-50 text-charcoal"
-              title="Akses riwayat arsip buku kas lama secara terpisah"
-            >
-              <Archive className="h-3.5 w-3.5 text-amber-600" />
-              <span>Riwayat Arsip ({archivedBooks.length})</span>
-            </Button>
-          )}
-
           <Button
             type="button"
             variant="outline"
@@ -342,6 +330,25 @@ export const FinancePage: React.FC = () => {
             <Download className="h-3.5 w-3.5 text-sage-700" />
             <span>Ekspor CSV</span>
           </Button>
+
+          {canRequestReset && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={hasPendingReset}
+              onClick={() => setResetModalOpen(true)}
+              className="text-xs gap-1.5 border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900"
+              title={
+                hasPendingReset
+                  ? 'Sudah ada pengajuan reset yang sedang menunggu persetujuan'
+                  : 'Ajukan reset saldo dan transaksi periode berjalan'
+              }
+            >
+              <RotateCcw className="h-3.5 w-3.5 text-amber-700" />
+              <span>Reset Keuangan</span>
+            </Button>
+          )}
 
           {canManageFinance ? (
             <>
@@ -359,9 +366,8 @@ export const FinancePage: React.FC = () => {
                 type="button"
                 size="sm"
                 onClick={() => setTxModalOpen(true)}
-                disabled={Boolean(isViewingArchive)}
                 className="bg-sage-700 hover:bg-sage-800 text-white text-xs gap-1.5"
-                title={isViewingArchive ? 'Buku kas arsip bersifat read-only' : 'Catat transaksi baru'}
+                title="Catat transaksi baru"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>Catat Transaksi</span>
@@ -376,41 +382,64 @@ export const FinancePage: React.FC = () => {
         </div>
       </div>
 
-      {/* Archive Warning Banner */}
-      {isViewingArchive && viewingArchiveBook && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50/90 p-4 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
-          <div className="flex items-start sm:items-center gap-3">
-            <div className="rounded-lg bg-amber-200/80 p-2 text-amber-800 shrink-0">
-              <Archive className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="font-semibold text-sm">
-                Menampilkan Arsip Historis: {viewingArchiveBook.title}
-              </div>
-              <div className="text-[11px] text-amber-800/90 mt-0.5">
-                Diarsipkan pada:{' '}
-                {viewingArchiveBook.archived_at
-                  ? formatFinanceDate(viewingArchiveBook.archived_at.slice(0, 10))
-                  : '-'}{' '}
-                • Saldo Akhir Tercatat:{' '}
-                <span className="font-semibold text-amber-950">
-                  {formatRupiah(viewingArchiveBook.snapshot_final_balance ?? 0)}
-                </span>
-                {viewingArchiveBook.notes && ` • Catatan: ${viewingArchiveBook.notes}`}
-              </div>
-            </div>
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => setViewingArchiveBookId(null)}
-            className="text-xs border-amber-400 bg-white hover:bg-amber-100 text-amber-900 shrink-0"
-          >
-            Kembali ke Buku Kas Utama
-          </Button>
-        </div>
-      )}
+      {/* Reset Approval Progress & Minimal Audit Log */}
+      <FinanceResetApprovalSection
+        requests={resetRequests}
+        currentUserId={user?.id ?? null}
+        isAdmin={isActiveAdmin}
+        isKetua={isActiveKetua}
+        isBendahara={isActiveBendahara}
+        onReview={async (requestId, decision, notes) => {
+          try {
+            const updated = await reviewFinanceResetRequest({ requestId, decision, notes })
+            await Promise.all([
+              queryClient.invalidateQueries({ queryKey: ['workspace', 'finance'] }),
+              queryClient.invalidateQueries({ queryKey: ['workspace', 'finance-reset-precheck'] }),
+              queryClient.invalidateQueries({ queryKey: ['workspace', 'overview-metrics'] }),
+              queryClient.invalidateQueries({ queryKey: ['workspace', 'activity-events'] }),
+            ])
+            toast({
+              title:
+                updated.status === 'completed'
+                  ? 'Reset Keuangan Selesai'
+                  : decision === 'rejected'
+                    ? 'Pengajuan Reset Ditolak'
+                    : 'Persetujuan Tercatat',
+              description:
+                updated.status === 'completed'
+                  ? 'Seluruh transaksi periode berjalan telah dihapus dan saldo kas kembali ke Rp 0.'
+                  : decision === 'rejected'
+                    ? 'Pengajuan reset ditolak dan tidak dieksekusi.'
+                    : 'Menunggu persetujuan pihak kedua sebelum reset dieksekusi.',
+              variant: decision === 'rejected' ? 'info' : 'success',
+            })
+          } catch (err: unknown) {
+            toast({
+              title: 'Gagal Memproses Persetujuan',
+              description: err instanceof Error ? err.message : 'Terjadi kesalahan.',
+              variant: 'error',
+            })
+            throw err
+          }
+        }}
+        onCancel={async (requestId) => {
+          try {
+            await cancelFinanceResetRequest(requestId)
+            await queryClient.invalidateQueries({ queryKey: ['workspace', 'finance'] })
+            toast({
+              title: 'Pengajuan Dibatalkan',
+              description: 'Pengajuan reset keuangan telah dibatalkan.',
+              variant: 'info',
+            })
+          } catch (err: unknown) {
+            toast({
+              title: 'Gagal Membatalkan Pengajuan',
+              description: err instanceof Error ? err.message : 'Terjadi kesalahan.',
+              variant: 'error',
+            })
+          }
+        }}
+      />
 
       {/* Tab Navigation */}
       <div className="flex items-center gap-2 border-b border-warm-300 pb-2">
@@ -1098,108 +1127,24 @@ export const FinancePage: React.FC = () => {
         </>
       )}
 
-      {/* Modal: Akses Riwayat Arsip Historis Buku Kas Lama */}
-      {isArchiveHistoryOpen && (
-        <Modal
-          open={isArchiveHistoryOpen}
-          onClose={() => setIsArchiveHistoryOpen(false)}
-          title="Riwayat Arsip Buku Kas Terdahulu"
-          description="Akses catatan historis buku kas yang telah diarsipkan. Data bersifat read-only untuk kebutuhan audit."
-          maxWidthClass="max-w-2xl"
-        >
-          <div className="space-y-4 text-xs">
-            <div className="space-y-3">
-              {archivedBooks.map((book) => (
-                <div
-                  key={book.id}
-                  className="rounded-xl border border-warm-200 bg-warm-50/60 p-4 space-y-2 hover:bg-warm-50 transition-colors"
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Archive className="h-4 w-4 text-amber-700" />
-                      <span className="font-semibold text-charcoal text-sm">{book.title}</span>
-                    </div>
-                    <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-800 border-amber-300">
-                      Arsip Historis
-                    </Badge>
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] text-charcoal-muted pt-1">
-                    <div>
-                      <span>Waktu Arsip:</span>
-                      <p className="font-medium text-charcoal">
-                        {book.archived_at ? formatFinanceDate(book.archived_at.slice(0, 10)) : '-'}
-                      </p>
-                    </div>
-                    <div>
-                      <span>Total Pemasukan:</span>
-                      <p className="font-medium text-emerald-700">
-                        {formatRupiah(book.snapshot_total_income ?? 0)}
-                      </p>
-                    </div>
-                    <div>
-                      <span>Total Pengeluaran:</span>
-                      <p className="font-medium text-rose-700">
-                        {formatRupiah(book.snapshot_total_expense ?? 0)}
-                      </p>
-                    </div>
-                    <div>
-                      <span>Saldo Akhir:</span>
-                      <p className="font-bold text-charcoal">
-                        {formatRupiah(book.snapshot_final_balance ?? 0)}
-                      </p>
-                    </div>
-                  </div>
-                  {book.notes && (
-                    <p className="text-[11px] text-charcoal-muted bg-white p-2 rounded border border-warm-200 italic">
-                      Catatan: {book.notes}
-                    </p>
-                  )}
-                  <div className="pt-2 flex justify-end">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        setViewingArchiveBookId(book.id)
-                        setIsArchiveHistoryOpen(false)
-                      }}
-                      className="text-xs h-7 border-amber-300 text-amber-900 hover:bg-amber-100"
-                    >
-                      <BookOpen className="h-3 w-3 mr-1" />
-                      <span>Lihat Rincian Transaksi Arsip Ini</span>
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="flex justify-end pt-2 border-t border-warm-200">
-              <Button size="sm" variant="outline" onClick={() => setIsArchiveHistoryOpen(false)}>
-                Tutup
-              </Button>
-            </div>
-          </div>
-        </Modal>
-      )}
-
-      {isSuperAdmin && (
+      {canRequestReset && (
         <FinanceResetModal
           open={resetModalOpen}
           onClose={() => setResetModalOpen(false)}
-          activeBook={activeBook}
           currentTransactionCount={summary.allTimeEffectiveCount}
           currentTotalIncome={summary.allTimeIncome}
           currentTotalExpense={summary.allTimeExpense}
           currentCashBalance={summary.cashBalance}
-          onConfirmReset={async (newInitialBalance, notes) => {
-            await resetFinanceLedger({ newInitialBalance, notes })
-            await queryClient.invalidateQueries({ queryKey: ['workspace', 'finance'] })
-            await queryClient.invalidateQueries({ queryKey: ['workspace', 'overview-metrics'] })
-            await queryClient.invalidateQueries({ queryKey: ['workspace', 'activity-events'] })
+          onSubmitRequest={async (reason, idempotencyKey) => {
+            await requestFinanceReset({ reason, idempotencyKey })
+            await Promise.all([
+              queryClient.invalidateQueries({ queryKey: ['workspace', 'finance'] }),
+              queryClient.invalidateQueries({ queryKey: ['workspace', 'finance-reset-precheck'] }),
+            ])
             toast({
-              title: 'Buku Kas Berhasil Direset',
-              description: `Buku kas lama telah diarsipkan. Buku kas aktif baru dimulai dengan saldo awal ${formatRupiah(
-                newInitialBalance
-              )}.`,
+              title: 'Pengajuan Reset Keuangan Terkirim',
+              description:
+                'Menunggu persetujuan Ketua serta pihak Admin/Bendahara selain pengaju.',
               variant: 'success',
             })
           }}

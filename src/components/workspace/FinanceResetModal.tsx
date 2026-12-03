@@ -1,90 +1,81 @@
-import React, { useState, useEffect } from 'react'
+import React, { useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Modal } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { formatRupiah, parseNonNegativeRupiahInput } from '@/lib/finance'
-import { AlertTriangle, ShieldAlert, ArrowRight, Loader2, CheckCircle2 } from 'lucide-react'
-import type { FinanceBook } from '@/types/database'
+import { formatRupiah } from '@/lib/finance'
+import { fetchFinanceResetPrecheck } from '@/services/financeApi'
+import { AlertTriangle, Loader2, ShieldAlert } from 'lucide-react'
 
 interface FinanceResetModalProps {
   open: boolean
   onClose: () => void
-  activeBook: FinanceBook | null
   currentTransactionCount: number
   currentTotalIncome: number
   currentTotalExpense: number
   currentCashBalance: number
-  onConfirmReset: (newInitialBalance: number, notes?: string) => Promise<void>
+  onSubmitRequest: (reason: string, idempotencyKey: string) => Promise<void>
 }
 
 export const FinanceResetModal: React.FC<FinanceResetModalProps> = ({
   open,
   onClose,
-  activeBook,
   currentTransactionCount,
   currentTotalIncome,
   currentTotalExpense,
   currentCashBalance,
-  onConfirmReset,
+  onSubmitRequest,
 }) => {
-  const [stage, setStage] = useState<1 | 2>(1)
-  const [newInitialBalanceRaw, setNewInitialBalanceRaw] = useState<string>('0')
-  const [resetNotes, setResetNotes] = useState<string>('')
-  const [confirmationInput, setConfirmationInput] = useState<string>('')
-  const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
+  const [reason, setReason] = useState('')
+  const [idempotencyKey, setIdempotencyKey] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
-  // Reset form states cleanly every time modal is opened
+  const { data: precheck, isLoading: isPrecheckLoading } = useQuery({
+    queryKey: ['workspace', 'finance-reset-precheck'],
+    queryFn: fetchFinanceResetPrecheck,
+    enabled: open,
+    staleTime: 0,
+  })
+
   useEffect(() => {
     if (open) {
-      setStage(1)
-      setNewInitialBalanceRaw('0')
-      setResetNotes('')
-      setConfirmationInput('')
-      setErrorMessage(null)
+      setReason('')
+      setIdempotencyKey(
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `reset-${Date.now()}`
+      )
       setIsSubmitting(false)
+      setErrorMessage(null)
     }
   }, [open])
 
-  const parsedNewInitialBalance = parseNonNegativeRupiahInput(newInitialBalanceRaw)
-  const isBalanceValid = parsedNewInitialBalance !== null
-  const isPhraseMatch = confirmationInput.trim() === 'RESET KEUANGAN'
+  const openLoanCount = precheck?.open_loan_count ?? 0
+  const displayBalance = precheck?.balance ?? currentCashBalance
+  const displayIncome = precheck?.total_income ?? currentTotalIncome
+  const displayExpense = precheck?.total_expense ?? currentTotalExpense
+  const displayTxCount = precheck?.tx_count ?? currentTransactionCount
+  const hasBlockingObligations = openLoanCount > 0
+  const isReasonValid = reason.trim().length >= 5
 
-  const handleResetFlow = () => {
-    setStage(1)
-    setNewInitialBalanceRaw('0')
-    setResetNotes('')
-    setConfirmationInput('')
-    setErrorMessage(null)
-    setIsSubmitting(false)
-    onClose()
-  }
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (isSubmitting || hasBlockingObligations) return
 
-  const handleProceedToStage2 = () => {
-    if (newInitialBalanceRaw.trim() === '') {
-      setErrorMessage('Saldo awal buku kas baru wajib diisi (minimal Rp 0).')
+    if (!isReasonValid) {
+      setErrorMessage('Alasan reset keuangan wajib diisi (minimal 5 karakter).')
       return
     }
-    if (!isBalanceValid || parsedNewInitialBalance === null) {
-      setErrorMessage('Masukkan saldo awal buku kas baru yang valid (minimal Rp 0).')
-      return
-    }
-    setErrorMessage(null)
-    setStage(2)
-  }
 
-  const handleFinalSubmit = async () => {
-    if (!isPhraseMatch || isSubmitting || parsedNewInitialBalance === null) return
     setIsSubmitting(true)
     setErrorMessage(null)
-
     try {
-      const cleanNotes = resetNotes.trim() !== '' ? resetNotes.trim() : undefined
-      await onConfirmReset(parsedNewInitialBalance, cleanNotes)
-      handleResetFlow()
+      await onSubmitRequest(reason.trim(), idempotencyKey)
+      onClose()
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Terjadi kesalahan saat memproses reset keuangan.'
-      setErrorMessage(msg)
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Gagal mengajukan reset keuangan.'
+      )
       setIsSubmitting(false)
     }
   }
@@ -92,208 +83,115 @@ export const FinanceResetModal: React.FC<FinanceResetModalProps> = ({
   return (
     <Modal
       open={open}
-      onClose={isSubmitting ? () => {} : handleResetFlow}
-      title={stage === 1 ? 'Reset Keuangan & Mulai Buku Kas Baru' : 'Konfirmasi Tahap Akhir: RESET KEUANGAN'}
-      description={
-        stage === 1
-          ? 'Fitur aman untuk mengarsipkan buku kas periode saat ini dan memulai buku kas baru dengan saldo awal eksplisit.'
-          : 'Tindakan ini memerlukan pengetikan konfirmasi eksplisit sebelum buku kas lama dibekukan dan diarsipkan.'
-      }
-      maxWidthClass="max-w-xl"
+      onClose={isSubmitting ? () => {} : onClose}
+      title="Ajukan Reset Keuangan"
+      description="Pengajuan reset memerlukan persetujuan berjenjang (Ketua serta Admin/Bendahara selain pengaju) sebelum saldo menjadi Rp 0."
+      maxWidthClass="max-w-lg"
     >
-      {stage === 1 ? (
-        <div className="space-y-4">
-          {/* Warning Banner */}
-          <div className="rounded-xl border border-amber-300 bg-amber-50/80 p-4 flex items-start gap-3">
-            <AlertTriangle className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" />
-            <div className="text-xs text-amber-950 space-y-1">
-              <p className="font-semibold text-amber-900">Perhatian Sebelum Melakukan Reset:</p>
-              <ul className="list-disc pl-4 space-y-0.5 text-amber-800">
-                <li>Seluruh transaksi pada buku kas aktif saat ini akan <strong>diarsipkan secara utuh</strong> tanpa ada data yang dihapus permanen.</li>
-                <li>Transaksi lama tidak akan lagi dihitung dalam saldo buku kas aktif yang baru.</li>
-                <li>Riwayat keuangan periode lama tetap dapat ditinjau kapan saja melalui menu <strong>Arsip Keuangan</strong>.</li>
-              </ul>
-            </div>
-          </div>
-
-          {/* Current Active Data Snapshot */}
-          <div className="rounded-xl border border-warm-200 bg-warm-50/70 p-4 space-y-3">
-            <div className="flex items-center justify-between border-b border-warm-200 pb-2">
-              <span className="text-xs font-semibold text-charcoal">Buku Kas yang Akan Direset</span>
-              <span className="text-xs font-bold text-sage-800">
-                {activeBook?.title || `Buku Kas #${activeBook?.book_number || 1}`}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
-              <div className="rounded-lg bg-white p-2 border border-warm-200">
-                <span className="text-[10px] text-charcoal-muted block">Jumlah Transaksi</span>
-                <span className="text-xs font-bold text-charcoal">{currentTransactionCount} Transaksi</span>
-              </div>
-              <div className="rounded-lg bg-white p-2 border border-warm-200">
-                <span className="text-[10px] text-charcoal-muted block">Total Pemasukan</span>
-                <span className="text-xs font-bold text-emerald-700">{formatRupiah(currentTotalIncome)}</span>
-              </div>
-              <div className="rounded-lg bg-white p-2 border border-warm-200">
-                <span className="text-[10px] text-charcoal-muted block">Total Pengeluaran</span>
-                <span className="text-xs font-bold text-rose-700">{formatRupiah(currentTotalExpense)}</span>
-              </div>
-              <div className="rounded-lg bg-white p-2 border border-warm-200">
-                <span className="text-[10px] text-charcoal-muted block">Saldo Kas Saat Ini</span>
-                <span className="text-xs font-bold text-sage-800">{formatRupiah(currentCashBalance)}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Explicit Initial Balance for New Book */}
-          <div className="space-y-1.5">
-            <label htmlFor="new-init-balance" className="text-xs font-semibold text-charcoal block">
-              Saldo Awal Buku Kas Baru (Rp) <span className="text-rose-600">*</span>
-            </label>
-            <Input
-              id="new-init-balance"
-              type="text"
-              inputMode="numeric"
-              value={newInitialBalanceRaw}
-              onChange={(e) => setNewInitialBalanceRaw(e.target.value)}
-              placeholder="Contoh: 0 atau 500000"
-            />
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="text-charcoal-muted">
-                Tentukan modal kas awal yang akan aktif di buku kas baru.
-              </span>
-              <span className="font-semibold text-sage-800">
-                Pratinjau:{' '}
-                {isBalanceValid && parsedNewInitialBalance !== null
-                  ? formatRupiah(parsedNewInitialBalance)
-                  : 'Nominal tidak valid'}
-              </span>
-            </div>
-          </div>
-
-          {/* Optional Notes */}
-          <div className="space-y-1.5">
-            <label htmlFor="reset-notes" className="text-xs font-semibold text-charcoal block">
-              Catatan Periode Baru / Alasan Reset <span className="text-charcoal-muted font-normal">(Opsional)</span>
-            </label>
-            <Input
-              id="reset-notes"
-              type="text"
-              value={resetNotes}
-              onChange={(e) => setResetNotes(e.target.value)}
-              placeholder="Contoh: Penutupan buku kas bulan ke-1 / Peralihan periode program kerja"
-            />
-          </div>
-
-          {errorMessage && (
-            <div className="rounded-lg bg-rose-50 border border-rose-200 p-2.5 text-xs text-rose-800 flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
-              <span>{errorMessage}</span>
-            </div>
-          )}
-
-          {/* Actions */}
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-warm-200">
-            <Button type="button" variant="outline" onClick={handleResetFlow}>
-              Batal
-            </Button>
-            <Button
-              type="button"
-              variant="default"
-              onClick={handleProceedToStage2}
-              className="bg-amber-600 hover:bg-amber-700 text-white gap-1.5"
-            >
-              <span>Lanjut ke Konfirmasi Akhir</span>
-              <ArrowRight className="h-4 w-4" />
-            </Button>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {/* Warning banner */}
+        <div className="rounded-xl border border-amber-300 bg-amber-50/80 p-3.5 flex items-start gap-2.5">
+          <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
+          <div className="text-xs text-amber-950 space-y-1">
+            <p className="font-semibold">Dampak Setelah Disetujui Penuh:</p>
+            <p className="text-amber-900">
+              Reset akan <strong>menghapus seluruh transaksi pemasukan dan pengeluaran periode berjalan</strong> dan mengembalikan saldo kas menjadi <strong>Rp 0</strong> tanpa membuat arsip periode lama.
+            </p>
           </div>
         </div>
-      ) : (
-        <div className="space-y-4">
-          {/* Stage 2 Strict Confirmation */}
-          <div className="rounded-xl border border-rose-300 bg-rose-50/80 p-4 flex items-start gap-3">
-            <ShieldAlert className="h-5 w-5 text-rose-700 shrink-0 mt-0.5" />
-            <div className="text-xs text-rose-950 space-y-1">
-              <p className="font-bold text-rose-900">Konfirmasi Verifikasi Dua Tahap:</p>
-              <p className="text-rose-800">
-                Anda akan mengarsipkan Buku Kas #{activeBook?.book_number || 1} dengan saldo akhir{' '}
-                <strong>{formatRupiah(currentCashBalance)}</strong> dan membuka Buku Kas baru dengan saldo awal{' '}
-                <strong>{formatRupiah(parsedNewInitialBalance ?? 0)}</strong>.
-              </p>
-              <p className="text-rose-800">
-                Untuk mencegah ketidaksengajaan, ketik kata di bawah ini secara persis:
+
+        {/* Unresolved obligations blocker */}
+        {hasBlockingObligations && (
+          <div className="rounded-xl border border-rose-300 bg-rose-50 p-3.5 flex items-start gap-2.5 text-xs text-rose-900">
+            <ShieldAlert className="h-4 w-4 text-rose-700 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-semibold">Reset Diblokir Sementara</p>
+              <p className="mt-0.5">
+                Terdapat <strong>{openLoanCount}</strong> peminjaman inventaris yang masih aktif/pending. Selesaikan atau rekonsiliasi seluruh kewajiban sebelum mengajukan reset.
               </p>
             </div>
           </div>
+        )}
 
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs font-semibold text-charcoal">
-              <span>Ketik: <span className="font-mono bg-warm-100 px-2 py-0.5 rounded border border-warm-300 text-rose-700 font-bold">RESET KEUANGAN</span></span>
-              {isPhraseMatch && (
-                <span className="text-emerald-700 flex items-center gap-1 font-medium text-xs">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Teks Cocok
-                </span>
-              )}
-            </div>
-            <Input
-              type="text"
-              value={confirmationInput}
-              onChange={(e) => setConfirmationInput(e.target.value)}
-              placeholder="Ketik RESET KEUANGAN"
-              disabled={isSubmitting}
-              className="font-mono"
-            />
+        {/* Current financial snapshot */}
+        <div className="rounded-xl border border-warm-200 bg-warm-50/70 p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-charcoal-muted">
+            <span>Ringkasan Kas Periode Aktif</span>
+            {isPrecheckLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
           </div>
-
-          {errorMessage && (
-            <div className="rounded-lg bg-rose-50 border border-rose-200 p-2.5 text-xs text-rose-800 flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
-              <span>{errorMessage}</span>
+          <div className="grid grid-cols-2 gap-2.5 text-xs">
+            <div className="rounded-lg bg-white border border-warm-200 p-2.5">
+              <span className="text-[11px] text-charcoal-muted block">Saldo Kas Saat Ini</span>
+              <span className="font-semibold text-charcoal tabular-nums">
+                {formatRupiah(displayBalance)}
+              </span>
             </div>
-          )}
-
-          {/* Actions */}
-          <div className="flex items-center justify-between pt-2 border-t border-warm-200">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isSubmitting}
-              onClick={() => setStage(1)}
-            >
-              Kembali ke Tahap 1
-            </Button>
-
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={isSubmitting}
-                onClick={handleResetFlow}
-              >
-                Batal
-              </Button>
-              <Button
-                type="button"
-                disabled={!isPhraseMatch || isSubmitting}
-                onClick={handleFinalSubmit}
-                className="bg-rose-600 hover:bg-rose-700 text-white gap-1.5"
-              >
-                {isSubmitting ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    <span>Memproses Reset...</span>
-                  </>
-                ) : (
-                  <>
-                    <ShieldAlert className="h-4 w-4" />
-                    <span>Konfirmasi & Mulai Buku Kas Baru</span>
-                  </>
-                )}
-              </Button>
+            <div className="rounded-lg bg-white border border-warm-200 p-2.5">
+              <span className="text-[11px] text-charcoal-muted block">Jumlah Transaksi</span>
+              <span className="font-semibold text-charcoal tabular-nums">
+                {displayTxCount} transaksi
+              </span>
+            </div>
+            <div className="rounded-lg bg-white border border-warm-200 p-2.5">
+              <span className="text-[11px] text-charcoal-muted block">Total Pemasukan</span>
+              <span className="font-semibold text-emerald-700 tabular-nums">
+                {formatRupiah(displayIncome)}
+              </span>
+            </div>
+            <div className="rounded-lg bg-white border border-warm-200 p-2.5">
+              <span className="text-[11px] text-charcoal-muted block">Total Pengeluaran</span>
+              <span className="font-semibold text-rose-700 tabular-nums">
+                {formatRupiah(displayExpense)}
+              </span>
             </div>
           </div>
         </div>
-      )}
+
+        {/* Reason */}
+        <div className="space-y-1.5">
+          <label className="text-xs font-medium text-charcoal block">
+            Alasan Reset Keuangan <span className="text-rose-600">*</span>
+          </label>
+          <textarea
+            rows={3}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Contoh: Pergantian periode kepengurusan / penutupan kas tahap awal..."
+            className="w-full rounded-lg border border-warm-300 bg-white px-3 py-2 text-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-sage-500"
+            disabled={isSubmitting}
+          />
+          <p className="text-[11px] text-charcoal-muted">
+            Minimal 5 karakter. Alasan akan dicatat permanen dalam log audit reset.
+          </p>
+        </div>
+
+        {errorMessage && (
+          <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+            {errorMessage}
+          </div>
+        )}
+
+        <div className="flex items-center justify-end gap-2 pt-2 border-t border-warm-200">
+          <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={isSubmitting}>
+            Batal
+          </Button>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={isSubmitting || isPrecheckLoading || hasBlockingObligations || !isReasonValid}
+            className="bg-amber-600 hover:bg-amber-700 text-white"
+          >
+            {isSubmitting ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
+                Mengajukan...
+              </>
+            ) : (
+              'Ajukan Reset Keuangan'
+            )}
+          </Button>
+        </div>
+      </form>
     </Modal>
   )
 }

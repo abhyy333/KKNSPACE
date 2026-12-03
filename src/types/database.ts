@@ -254,6 +254,59 @@ export interface FinanceBook {
   updated_at: string
 }
 
+export type FinanceResetRequestStatus =
+  | 'pending'
+  | 'approved'
+  | 'rejected'
+  | 'cancelled'
+  | 'completed'
+
+export type FinanceResetDecision = 'pending' | 'approved' | 'rejected'
+
+export interface FinanceResetRequest {
+  id: string
+  request_number: number
+  book_id: string
+  requester_id: string
+  requester_name: string
+  requester_role: 'admin' | 'bendahara'
+  reason: string
+  snapshot_balance: number | string
+  snapshot_total_income: number | string
+  snapshot_total_expense: number | string
+  snapshot_tx_count: number
+  snapshot_latest_tx_at: string | null
+  required_second_role: 'bendahara' | 'admin'
+  ketua_decision: FinanceResetDecision
+  ketua_id: string | null
+  ketua_name: string | null
+  ketua_notes: string | null
+  ketua_decided_at: string | null
+  second_decision: FinanceResetDecision
+  second_approver_id: string | null
+  second_approver_name: string | null
+  second_approver_notes: string | null
+  second_decided_at: string | null
+  status: FinanceResetRequestStatus
+  idempotency_key: string | null
+  executed_at: string | null
+  executed_by: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface FinanceResetPrecheck {
+  book_id: string
+  balance: number
+  total_income: number
+  total_expense: number
+  tx_count: number
+  open_loan_count: number
+  is_admin: boolean
+  is_bendahara: boolean
+  is_ketua: boolean
+}
+
 export interface FinanceTransaction {
   id: string
   category_id: string | null
