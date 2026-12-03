@@ -31,6 +31,7 @@ export interface ModalProps {
   maxWidthClass?: string
   containerClassName?: string
   contentClassName?: string
+  zIndexClass?: string
   /**
    * If true (default), wraps children in an independently scrollable body with padding.
    * If false, renders children directly inside the flex-col modal container,
@@ -49,6 +50,7 @@ export const Modal: React.FC<ModalProps> = ({
   maxWidthClass = 'max-w-lg',
   containerClassName,
   contentClassName,
+  zIndexClass = 'z-[1200]',
   scrollableContent = true,
 }) => {
   useEffect(() => {
@@ -73,7 +75,7 @@ export const Modal: React.FC<ModalProps> = ({
   if (typeof document === 'undefined') return null
 
   return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-2 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:p-4 overflow-y-auto overscroll-contain select-text">
+    <div className={cn("fixed inset-0 flex items-center justify-center p-2 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:p-4 overflow-y-auto overscroll-contain select-text", zIndexClass)}>
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-charcoal/50 backdrop-blur-xs transition-opacity"
@@ -161,7 +163,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   isLoading = false,
 }) => {
   return (
-    <Modal open={open} onClose={isLoading ? () => {} : onClose} title={title} maxWidthClass="max-w-md">
+    <Modal open={open} onClose={isLoading ? () => {} : onClose} title={title} maxWidthClass="max-w-md" zIndexClass="z-[1300]">
       <div className="space-y-4">
         <p className="text-xs text-charcoal leading-relaxed">{description}</p>
         <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-2">

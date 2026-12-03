@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Menu, Bell, Shield, LogOut, Megaphone, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Link, useNavigate } from 'react-router-dom'
@@ -38,7 +39,14 @@ export const WorkspaceTopbar: React.FC<WorkspaceTopbarProps> = ({
   const [notifOpen, setNotifOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [avatarError, setAvatarError] = useState(false)
-  const notifContainerRef = useRef<HTMLDivElement>(null)
+  const [panelLayout, setPanelLayout] = useState<{
+    top: number
+    right: number
+    left?: number
+    isMobile: boolean
+  }>({ top: 64, right: 16, isMobile: false })
+  const bellButtonRef = useRef<HTMLButtonElement>(null)
+  const notifPanelRef = useRef<HTMLDivElement>(null)
 
   // Reset avatar error when avatarUrl changes
   useEffect(() => {
@@ -57,14 +65,47 @@ export const WorkspaceTopbar: React.FC<WorkspaceTopbarProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [])
 
-  // Close notification on outside click or Escape key
+  const updatePanelPosition = useCallback(() => {
+    const trigger = bellButtonRef.current
+    if (!trigger) return
+    const rect = trigger.getBoundingClientRect()
+    const viewportWidth = window.innerWidth
+    const viewportHeight = window.innerHeight
+    const isMobile = viewportWidth < 640
+    const edgePadding = 12
+    const top = Math.max(edgePadding, Math.min(Math.round(rect.bottom + 8), viewportHeight - 120))
+
+    if (isMobile) {
+      setPanelLayout({
+        top,
+        left: edgePadding,
+        right: edgePadding,
+        isMobile: true,
+      })
+      return
+    }
+
+    const panelWidth = Math.min(380, viewportWidth - edgePadding * 2)
+    const maxRight = Math.max(edgePadding, viewportWidth - panelWidth - edgePadding)
+    const right = Math.min(Math.max(edgePadding, Math.round(viewportWidth - rect.right)), maxRight)
+
+    setPanelLayout({
+      top,
+      right,
+      isMobile: false,
+    })
+  }, [])
+
+  // Close notification on outside click or Escape key, and keep portal position synced
   useEffect(() => {
     if (!notifOpen) return
+    updatePanelPosition()
+
     const handleClickOutside = (event: MouseEvent) => {
-      if (
-        notifContainerRef.current &&
-        !notifContainerRef.current.contains(event.target as Node)
-      ) {
+      const target = event.target as Node
+      const clickedBell = bellButtonRef.current?.contains(target)
+      const clickedPanel = notifPanelRef.current?.contains(target)
+      if (!clickedBell && !clickedPanel) {
         setNotifOpen(false)
       }
     }
@@ -73,13 +114,18 @@ export const WorkspaceTopbar: React.FC<WorkspaceTopbarProps> = ({
         setNotifOpen(false)
       }
     }
+
+    window.addEventListener('resize', updatePanelPosition)
+    window.addEventListener('scroll', updatePanelPosition, true)
     document.addEventListener('mousedown', handleClickOutside)
     window.addEventListener('keydown', handleEscape)
     return () => {
+      window.removeEventListener('resize', updatePanelPosition)
+      window.removeEventListener('scroll', updatePanelPosition, true)
       document.removeEventListener('mousedown', handleClickOutside)
       window.removeEventListener('keydown', handleEscape)
     }
-  }, [notifOpen])
+  }, [notifOpen, updatePanelPosition])
 
   const handleLogout = async () => {
     await signOut()
@@ -139,10 +185,14 @@ export const WorkspaceTopbar: React.FC<WorkspaceTopbarProps> = ({
         )}
 
 
-        <div className="relative shrink-0" ref={notifContainerRef}>
+        <div className="relative shrink-0">
           <button
+            ref={bellButtonRef}
             type="button"
-            onClick={() => setNotifOpen((prev) => !prev)}
+            onClick={() => {
+              if (!notifOpen) updatePanelPosition()
+              setNotifOpen((prev) => !prev)
+            }}
             className="rounded-full p-1.5 sm:p-2 text-charcoal-muted hover:bg-warm-200/60 hover:text-charcoal transition-colors relative"
             aria-label="Notifikasi pengumuman"
             aria-expanded={notifOpen}
@@ -153,21 +203,35 @@ export const WorkspaceTopbar: React.FC<WorkspaceTopbarProps> = ({
             )}
           </button>
 
-          {notifOpen && (
-            <>
-              {/* Mobile Backdrop for clean focus & outside tap */}
-              <div
-                className="fixed inset-0 z-40 bg-charcoal/25 backdrop-blur-2xs sm:hidden transition-opacity"
-                onClick={() => setNotifOpen(false)}
-                aria-hidden="true"
-              />
+          {notifOpen &&
+            typeof document !== 'undefined' &&
+            createPortal(
+              <>
+                {/* Mobile Backdrop for clean focus & outside tap */}
+                <div
+                  className="fixed inset-0 z-[1090] bg-charcoal/25 backdrop-blur-2xs sm:hidden transition-opacity"
+                  onClick={() => setNotifOpen(false)}
+                  aria-hidden="true"
+                />
 
-              {/* Notification Panel */}
-              <div
-                role="region"
-                aria-label="Panel Pengumuman"
-                className="fixed left-3 right-3 top-18 z-50 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 w-auto sm:w-85 max-w-[calc(100vw-24px)] sm:max-w-sm rounded-xl border border-warm-300 bg-white shadow-xl overflow-hidden animate-in fade-in-50 zoom-in-95 duration-150"
-              >
+                {/* Notification Panel rendered outside header stacking context */}
+                <div
+                  ref={notifPanelRef}
+                  role="region"
+                  aria-label="Panel Pengumuman"
+                  style={{
+                    top: `${panelLayout.top}px`,
+                    right: `${panelLayout.right}px`,
+                    ...(panelLayout.isMobile && panelLayout.left !== undefined
+                      ? { left: `${panelLayout.left}px` }
+                      : {}),
+                  }}
+                  className={
+                    panelLayout.isMobile
+                      ? "fixed z-[1100] w-auto max-w-[calc(100vw-24px)] max-h-[calc(100dvh-5.5rem-env(safe-area-inset-bottom))] flex flex-col rounded-xl border border-warm-300 bg-white shadow-2xl overflow-hidden animate-in fade-in-50 zoom-in-95 duration-150"
+                      : "fixed z-[1100] w-[380px] max-w-[calc(100vw-24px)] max-h-[calc(100dvh-5.5rem)] flex flex-col rounded-xl border border-warm-300 bg-white shadow-2xl overflow-hidden animate-in fade-in-50 zoom-in-95 duration-150"
+                  }
+                >
                 <div className="flex items-center justify-between border-b border-warm-200 px-3.5 py-2.5 bg-warm-50/95">
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-semibold text-charcoal">
@@ -234,9 +298,10 @@ export const WorkspaceTopbar: React.FC<WorkspaceTopbarProps> = ({
                     <span>&rarr;</span>
                   </Link>
                 </div>
-              </div>
-            </>
-          )}
+                </div>
+              </>,
+              document.body
+            )}
         </div>
 
         <div className="h-5 w-[1px] bg-warm-300 mx-0.5 sm:mx-1 shrink-0 hidden sm:block" />

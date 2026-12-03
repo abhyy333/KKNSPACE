@@ -37,7 +37,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const toastViewport = (
     <div
       aria-live="polite"
-      className="fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] sm:inset-x-auto sm:right-5 sm:top-[max(4.75rem,calc(env(safe-area-inset-top)+4rem))] z-[9999] flex flex-col gap-2 w-auto max-w-[calc(100vw-1.5rem)] sm:w-full sm:max-w-sm pointer-events-none pb-[env(safe-area-inset-bottom)]"
+      className="fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] sm:inset-x-auto sm:right-5 sm:top-[max(4.75rem,calc(env(safe-area-inset-top)+4rem))] z-[1400] flex flex-col gap-2 w-auto max-w-[calc(100vw-1.5rem)] sm:w-full sm:max-w-sm pointer-events-none pb-[env(safe-area-inset-bottom)]"
     >
       {toasts.map((item) => (
         <div
