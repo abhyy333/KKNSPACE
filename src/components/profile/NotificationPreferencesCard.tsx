@@ -66,6 +66,7 @@ export const NotificationPreferencesCard: React.FC = () => {
   const [capabilities, setCapabilities] = useState(() => detectPushCapabilities())
   const [currentEndpoint, setCurrentEndpoint] = useState<string | null>(null)
   const [isSubscribing, setIsSubscribing] = useState(false)
+  const [activationError, setActivationError] = useState<string | null>(null)
 
   const refreshBrowserState = async () => {
     setCapabilities(detectPushCapabilities())
@@ -187,6 +188,7 @@ export const NotificationPreferencesCard: React.FC = () => {
 
   const handleActivateThisDevice = async () => {
     setIsSubscribing(true)
+    setActivationError(null)
     try {
       await enableDevicePushNotifications()
       await refreshBrowserState()
@@ -200,10 +202,12 @@ export const NotificationPreferencesCard: React.FC = () => {
         description: 'Perangkat ini telah terdaftar untuk menerima push notification KKN SPACE.',
       })
     } catch (err) {
+      const message = err instanceof Error ? err.message : 'Periksa izin browser Anda.'
+      setActivationError(message)
       toast({
         variant: 'error',
         title: 'Tidak Dapat Mengaktifkan Notifikasi',
-        description: err instanceof Error ? err.message : 'Periksa izin browser Anda.',
+        description: message,
       })
     } finally {
       setIsSubscribing(false)
@@ -309,6 +313,17 @@ export const NotificationPreferencesCard: React.FC = () => {
           </div>
         )}
 
+        {/* Activation Error Detail Banner */}
+        {activationError && (
+          <div className="rounded-xl border border-red-200 bg-red-50 p-4 flex items-start gap-2.5 text-red-900">
+            <AlertTriangle className="h-4 w-4 text-red-600 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <p className="font-semibold">Aktivasi Notifikasi Perangkat Gagal</p>
+              <p className="text-[11px] leading-relaxed break-words">{activationError}</p>
+            </div>
+          </div>
+        )}
+
         {/* Primary Activation Controls */}
         <div className="rounded-xl border border-warm-200 bg-warm-50/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
@@ -323,27 +338,31 @@ export const NotificationPreferencesCard: React.FC = () => {
             <p className="text-[11px] text-charcoal-muted leading-relaxed max-w-xl">
               {currentDeviceRecord
                 ? `Perangkat saat ini terdaftar sebagai "${currentDeviceRecord.device_label || 'Perangkat Web'}".`
-                : 'Klik tombol di samping untuk meminta izin browser dan mendaftarkan perangkat ini.'}
+                : capabilities.supported
+                  ? 'Klik tombol di samping untuk meminta izin browser dan mendaftarkan perangkat ini.'
+                  : 'Aktivasi perangkat tidak tersedia pada mode browser saat ini. Ikuti panduan di atas untuk mengaktifkan.'}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <Button
-              type="button"
-              size="sm"
-              disabled={!capabilities.supported || isSubscribing}
-              onClick={handleActivateThisDevice}
-              className="bg-sage-700 hover:bg-sage-800 text-white text-xs gap-1.5"
-            >
-              {isSubscribing ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <BellRing className="h-3.5 w-3.5" />
-              )}
-              <span>
-                {currentDeviceRecord ? 'Daftarkan Ulang Perangkat' : 'Aktifkan Notifikasi Perangkat'}
-              </span>
-            </Button>
+            {capabilities.supported && (
+              <Button
+                type="button"
+                size="sm"
+                disabled={isSubscribing}
+                onClick={handleActivateThisDevice}
+                className="bg-sage-700 hover:bg-sage-800 text-white text-xs gap-1.5"
+              >
+                {isSubscribing ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <BellRing className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {currentDeviceRecord ? 'Daftarkan Ulang Perangkat' : 'Aktifkan Notifikasi Perangkat'}
+                </span>
+              </Button>
+            )}
 
             {preferences && (
               <Button

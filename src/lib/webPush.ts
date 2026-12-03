@@ -195,58 +195,106 @@ export async function enableDevicePushNotifications(): Promise<{
     throw new Error(cap.reason || 'Perangkat atau browser tidak mendukung Web Push.')
   }
 
-  // Request permission strictly inside this user-initiated action
+  // Step 1: Request permission strictly inside this user-initiated click
   let permission = Notification.permission
   if (permission === 'default') {
-    permission = await Notification.requestPermission()
+    try {
+      permission = await Notification.requestPermission()
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      throw new Error(`[Izin Notifikasi] Gagal meminta izin browser: ${msg}`)
+    }
   }
 
   if (permission !== 'granted') {
     throw new Error(
       permission === 'denied'
-        ? 'Izin notifikasi ditolak di browser. Silakan izinkan notifikasi melalui pengaturan situs pada browser Anda.'
-        : 'Izin notifikasi belum diberikan.'
+        ? '[Izin Notifikasi] Izin notifikasi ditolak di browser. Ubah izin situs ini ke "Izinkan" di pengaturan browser Anda.'
+        : '[Izin Notifikasi] Izin notifikasi belum diberikan.'
     )
   }
 
-  const vapidInfo = await fetchVapidPublicKey()
-  if (!vapidInfo.configured || !vapidInfo.publicKey) {
-    throw new Error(
-      'Konfigurasi VAPID server belum lengkap. Hubungi administrator untuk mengatur VAPID_PUBLIC_KEY dan VAPID_PRIVATE_KEY pada Edge Function Secrets.'
-    )
+  // Step 2: Fetch VAPID public key from server
+  let vapidPublicKey = ''
+  try {
+    const vapidInfo = await fetchVapidPublicKey()
+    if (!vapidInfo.configured || !vapidInfo.publicKey) {
+      throw new Error(
+        'VAPID_PUBLIC_KEY dan VAPID_PRIVATE_KEY belum dikonfigurasi pada Edge Function Secrets Supabase.'
+      )
+    }
+    vapidPublicKey = vapidInfo.publicKey
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    throw new Error(`[Ambil VAPID Key] ${msg}`)
   }
 
-  const registration = await registerAppServiceWorker()
-  let subscription = await registration.pushManager.getSubscription()
+  // Step 3: Register unified Service Worker (/sw.js)
+  let registration: ServiceWorkerRegistration
+  try {
+    registration = await registerAppServiceWorker()
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    throw new Error(`[Service Worker] Gagal mendaftarkan /sw.js: ${msg}`)
+  }
 
-  if (!subscription) {
-    const applicationServerKey = urlBase64ToUint8Array(vapidInfo.publicKey)
-    subscription = await registration.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: new Uint8Array(applicationServerKey),
-    })
+  // Step 4: Create or reuse PushSubscription cleanly
+  let subscription: PushSubscription | null = null
+  try {
+    subscription = await registration.pushManager.getSubscription()
+    if (!subscription) {
+      const applicationServerKey = urlBase64ToUint8Array(vapidPublicKey)
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: new Uint8Array(applicationServerKey),
+      })
+    }
+  } catch (err) {
+    // Handle VAPID key mismatch on stale browser subscription by recreating once
+    if (err instanceof DOMException && err.name === 'InvalidStateError' && subscription) {
+      try {
+        await subscription.unsubscribe()
+        const applicationServerKey = urlBase64ToUint8Array(vapidPublicKey)
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: new Uint8Array(applicationServerKey),
+        })
+      } catch (retryErr) {
+        const msg = retryErr instanceof Error ? retryErr.message : String(retryErr)
+        throw new Error(`[Push Subscription] Gagal memperbarui subscription perangkat: ${msg}`)
+      }
+    } else {
+      const msg = err instanceof Error ? err.message : String(err)
+      throw new Error(`[Push Subscription] Gagal membuat subscription di browser: ${msg}`)
+    }
   }
 
   const p256dh = arrayBufferToBase64Url(subscription.getKey('p256dh'))
   const authSecret = arrayBufferToBase64Url(subscription.getKey('auth'))
 
   if (!subscription.endpoint || !p256dh || !authSecret) {
-    throw new Error('Browser gagal menghasilkan kunci subscription Web Push yang valid.')
+    throw new Error('[Push Subscription] Browser gagal menghasilkan kunci enkripsi subscription yang valid.')
   }
 
-  const deviceMeta = detectDeviceMetadata()
-  const subscriptionId = await saveMyPushSubscription({
-    endpoint: subscription.endpoint,
-    p256dh,
-    authSecret,
-    deviceLabel: deviceMeta.deviceLabel,
-    platform: deviceMeta.platform,
-    userAgent: deviceMeta.userAgent,
-  })
+  // Step 5: Persist subscription to Supabase
+  try {
+    const deviceMeta = detectDeviceMetadata()
+    const subscriptionId = await saveMyPushSubscription({
+      endpoint: subscription.endpoint,
+      p256dh,
+      authSecret,
+      deviceLabel: deviceMeta.deviceLabel,
+      platform: deviceMeta.platform,
+      userAgent: deviceMeta.userAgent,
+    })
 
-  return {
-    subscriptionId,
-    endpoint: subscription.endpoint,
+    return {
+      subscriptionId,
+      endpoint: subscription.endpoint,
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    throw new Error(`[Simpan Subscription] ${msg}`)
   }
 }
 

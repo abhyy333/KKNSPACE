@@ -57,19 +57,32 @@ async function invokeWebPushFunction<T = Record<string, unknown>>(
   const token = await getAccessToken()
   const url = `${env.VITE_SUPABASE_URL}/functions/v1/web-push-dispatch`
 
-  const res = await fetch(url, {
-    method: 'POST',
-    keepalive: options?.keepalive ?? false,
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-      apikey: env.VITE_SUPABASE_PUBLISHABLE_KEY,
-    },
-    body: JSON.stringify(body),
-  })
+  let res: Response
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      keepalive: options?.keepalive ?? false,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        apikey: env.VITE_SUPABASE_PUBLISHABLE_KEY,
+      },
+      body: JSON.stringify(body),
+    })
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : String(err)
+    throw new Error(
+      `Gagal terhubung ke layanan Web Push (Edge Function 'web-push-dispatch' belum aktif/di-deploy atau koneksi terputus). Detail: ${rawMsg}`
+    )
+  }
 
   const payload = await res.json().catch(() => ({}))
   if (!res.ok) {
+    if (res.status === 404 || (payload as { code?: string })?.code === 'NOT_FOUND') {
+      throw new Error(
+        `Edge Function 'web-push-dispatch' belum ditemukan di Supabase (${env.VITE_SUPABASE_URL}). Pastikan function sudah di-deploy.`
+      )
+    }
     throw new Error(
       (payload as { error?: string; message?: string })?.error ||
         (payload as { message?: string })?.message ||
@@ -245,6 +258,11 @@ export async function saveMyPushSubscription(params: {
   })
 
   if (error || !data) {
+    if (error?.code === 'PGRST202' || error?.code === '42883' || error?.message?.includes('schema cache')) {
+      throw new Error(
+        'Fungsi database Web Push (upsert_my_push_subscription) belum tersedia. Pastikan migrasi database notifikasi sudah diterapkan di Supabase.'
+      )
+    }
     throw new Error(`Gagal mendaftarkan perangkat ke server: ${error?.message || 'Unknown error'}`)
   }
 
