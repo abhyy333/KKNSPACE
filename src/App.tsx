@@ -5,6 +5,7 @@ import { ErrorBoundary } from './components/ui/error-boundary'
 import { AuthProvider } from './contexts/AuthContext'
 import { ToastProvider } from './components/ui/toast'
 import { I18nProvider } from './i18n'
+import { SmoothScrollProvider } from './components/motion/SmoothScrollProvider'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -23,7 +24,9 @@ export default function App() {
         <ToastProvider>
           <I18nProvider>
             <AuthProvider>
-              <RouterProvider router={router} />
+              <SmoothScrollProvider>
+                <RouterProvider router={router} />
+              </SmoothScrollProvider>
             </AuthProvider>
           </I18nProvider>
         </ToastProvider>

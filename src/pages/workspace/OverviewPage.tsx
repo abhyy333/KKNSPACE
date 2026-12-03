@@ -49,6 +49,7 @@ import {
   Users,
 } from 'lucide-react'
 import { PublicDocPhoto } from '@/components/public/PublicDocPhoto'
+import { AnimatedHeading } from '@/components/motion/AnimatedHeading'
 import { useTranslation, useLocale } from '@/i18n'
 import { formatCurrency, formatShortDate as formatI18nShortDate } from '@/i18n/formatters'
 
@@ -469,9 +470,12 @@ export const OverviewPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-warm-300 pb-5">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl sm:text-2xl font-serif font-semibold text-charcoal">
-              {greetingText}
-            </h1>
+            <AnimatedHeading
+              as="h1"
+              immediate
+              text={greetingText}
+              className="text-xl sm:text-2xl font-serif font-semibold text-charcoal"
+            />
             <Badge variant={periodBadge.variant}>{periodBadge.label}</Badge>
           </div>
           <p className="text-xs text-charcoal-muted mt-1">

@@ -31,6 +31,7 @@ import { HomeSponsorsSection } from '@/components/public/HomeSponsorsSection'
 import { useTranslation, useLocale } from '@/i18n'
 import { SeoHead } from '@/components/seo/SeoHead'
 import { SEO_DICTIONARY, generateVillagePlaceSchema } from '@/config/seo'
+import { AnimatedHeading } from '@/components/motion/AnimatedHeading'
 
 export const HomePage: React.FC = () => {
   const { t } = useTranslation()
@@ -81,9 +82,12 @@ export const HomePage: React.FC = () => {
                 <span>KKN PRINGGASELA SELATAN 2026–2027 · UNIVERSITAS MATARAM</span>
               </div>
 
-              <h1 className="text-3xl font-serif font-medium tracking-tight sm:text-4xl lg:text-5xl leading-tight">
-                {t('publicHome.heroTitle')}
-              </h1>
+              <AnimatedHeading
+                as="h1"
+                immediate
+                text={t('publicHome.heroTitle')}
+                className="text-3xl font-serif font-medium tracking-tight sm:text-4xl lg:text-5xl leading-tight"
+              />
 
               <p className="text-sm sm:text-base text-warm-200/90 leading-relaxed font-sans max-w-2xl">
                 {t('publicHome.heroSubtitle')}
@@ -209,9 +213,11 @@ export const HomePage: React.FC = () => {
               <Megaphone className="h-3.5 w-3.5" />
               <span>{t('publicHome.announcements')}</span>
             </div>
-            <h2 className="text-xl font-serif font-semibold text-charcoal mt-1">
-              {t('publicHome.announcements')}
-            </h2>
+            <AnimatedHeading
+              as="h2"
+              text={t('publicHome.announcements')}
+              className="text-xl font-serif font-semibold text-charcoal mt-1"
+            />
           </div>
           <span className="text-xs text-charcoal-muted">
             Menampilkan pengumuman berstatus publikasi resmi
@@ -264,9 +270,11 @@ export const HomePage: React.FC = () => {
             <div className="text-xs font-semibold uppercase tracking-wider text-sage-700">
               <span>Program Kerja Prioritas</span>
             </div>
-            <h2 className="text-xl font-serif font-semibold text-charcoal mt-1">
-              Ringkasan Program Kerja Terpublikasi
-            </h2>
+            <AnimatedHeading
+              as="h2"
+              text="Ringkasan Program Kerja Terpublikasi"
+              className="text-xl font-serif font-semibold text-charcoal mt-1"
+            />
           </div>
           <Link
             to="/program-kerja"
@@ -326,9 +334,11 @@ export const HomePage: React.FC = () => {
               <ImageIcon className="h-3.5 w-3.5" />
               <span>Dokumentasi Kegiatan</span>
             </div>
-            <h2 className="text-xl font-serif font-semibold text-charcoal mt-1">
-              Dokumentasi Terpublikasi Terbaru
-            </h2>
+            <AnimatedHeading
+              as="h2"
+              text="Dokumentasi Terpublikasi Terbaru"
+              className="text-xl font-serif font-semibold text-charcoal mt-1"
+            />
           </div>
           <Link
             to="/dokumentasi"
