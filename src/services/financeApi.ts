@@ -117,7 +117,7 @@ export async function fetchFinanceLedgerData(): Promise<FinanceLedgerData> {
       supabase
         .from('finance_transactions')
         .select(
-          'id, category_id, type, amount, description, transaction_date, recorded_by, reversal_of_transaction_id, correction_reason, book_id, is_archived, spending_purpose, recipient_or_vendor, program_id, created_at'
+          'id, category_id, category_name_snapshot, type, amount, description, transaction_date, recorded_by, reversal_of_transaction_id, correction_reason, book_id, is_archived, spending_purpose, recipient_or_vendor, program_id, created_at'
         )
         .eq('is_archived', false)
         .order('transaction_date', { ascending: false })
@@ -226,17 +226,27 @@ export async function createFinanceCategory(
   return data as FinanceCategory
 }
 
-export async function updateFinanceCategoryStatus(
+export async function deleteFinanceCategory(
   categoryId: string,
-  isActive: boolean
-): Promise<void> {
-  const { error } = await supabase
-    .from('finance_categories')
-    .update({ is_active: isActive })
-    .eq('id', categoryId)
+  replacementCategoryId?: string | null
+): Promise<{
+  deleted_id: string
+  deleted_name: string
+  affected_transactions: number
+}> {
+  const { data, error } = await supabase.rpc('delete_finance_category', {
+    p_category_id: categoryId,
+    p_replacement_category_id: replacementCategoryId || null,
+  })
 
-  if (error) {
-    throw new Error(`Gagal memperbarui status kategori: ${error.message}`)
+  if (error || !data) {
+    throw new Error(`Gagal menghapus kategori: ${error?.message || 'Unknown error'}`)
+  }
+
+  return data as {
+    deleted_id: string
+    deleted_name: string
+    affected_transactions: number
   }
 }
 
@@ -289,6 +299,7 @@ export async function createFinanceTransaction(params: {
     .from('finance_transactions')
     .insert({
       category_id: selectedCategory.id,
+      category_name_snapshot: selectedCategory.name,
       type: parsed.type,
       amount,
       description: parsed.description,
@@ -301,7 +312,7 @@ export async function createFinanceTransaction(params: {
       is_archived: false,
     })
     .select(
-      'id, category_id, type, amount, description, transaction_date, recorded_by, reversal_of_transaction_id, correction_reason, book_id, is_archived, spending_purpose, recipient_or_vendor, program_id, created_at'
+      'id, category_id, category_name_snapshot, type, amount, description, transaction_date, recorded_by, reversal_of_transaction_id, correction_reason, book_id, is_archived, spending_purpose, recipient_or_vendor, program_id, created_at'
     )
     .single()
 

@@ -73,7 +73,7 @@ export const Modal: React.FC<ModalProps> = ({
   if (typeof document === 'undefined') return null
 
   return createPortal(
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-2 sm:p-4 overflow-y-auto overscroll-contain select-text">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-2 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:p-4 overflow-y-auto overscroll-contain select-text">
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-charcoal/50 backdrop-blur-xs transition-opacity"

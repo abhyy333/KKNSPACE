@@ -35,13 +35,16 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [dismiss])
 
   const toastViewport = (
-    <div className="fixed bottom-4 right-4 z-[110] flex flex-col gap-2 w-full max-w-sm pointer-events-none px-4 sm:px-0 pb-[env(safe-area-inset-bottom)]">
+    <div
+      aria-live="polite"
+      className="fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] sm:inset-x-auto sm:right-5 sm:top-[max(4.75rem,calc(env(safe-area-inset-top)+4rem))] z-[9999] flex flex-col gap-2 w-auto max-w-[calc(100vw-1.5rem)] sm:w-full sm:max-w-sm pointer-events-none pb-[env(safe-area-inset-bottom)]"
+    >
       {toasts.map((item) => (
         <div
           key={item.id}
           role="alert"
           className={cn(
-            "pointer-events-auto flex items-start gap-3 rounded-lg border bg-white p-4 shadow-xl transition-all",
+            "pointer-events-auto flex items-start gap-3 rounded-xl border bg-white p-3.5 sm:p-4 shadow-xl transition-all duration-200 max-w-full overflow-hidden",
             item.variant === 'success' && "border-emerald-200 bg-emerald-50/95 text-emerald-900",
             item.variant === 'error' && "border-red-200 bg-red-50/95 text-red-900",
             item.variant === 'warning' && "border-amber-200 bg-amber-50/95 text-amber-900",
@@ -54,10 +57,12 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             {item.variant === 'warning' && <AlertTriangle className="h-4 w-4 text-amber-600" />}
             {item.variant === 'info' && <Info className="h-4 w-4 text-sage-600" />}
           </div>
-          <div className="flex-1 space-y-0.5 text-xs">
-            <div className="font-semibold">{item.title}</div>
+          <div className="flex-1 min-w-0 space-y-0.5 text-xs break-words">
+            <div className="font-semibold break-words">{item.title}</div>
             {item.description && (
-              <div className="text-[11px] opacity-90 leading-relaxed">{item.description}</div>
+              <div className="text-[11px] opacity-90 leading-relaxed break-words">
+                {item.description}
+              </div>
             )}
           </div>
           <button

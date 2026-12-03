@@ -310,6 +310,7 @@ export interface FinanceResetPrecheck {
 export interface FinanceTransaction {
   id: string
   category_id: string | null
+  category_name_snapshot?: string | null
   type: FinanceTransactionType
   amount: number | string
   description: string

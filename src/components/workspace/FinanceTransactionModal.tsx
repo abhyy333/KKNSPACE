@@ -15,6 +15,7 @@ import {
   type FinanceTransactionFormInput,
 } from '@/services/financeApi'
 import {
+  formatCurrencyInputWithCaret,
   formatRupiah,
   parsePositiveRupiahInput,
   validateReceiptFile,
@@ -78,6 +79,9 @@ export const FinanceTransactionModal: React.FC<FinanceTransactionModalProps> = (
       programId: null,
     },
   })
+
+  const amountInputRef = useRef<HTMLInputElement | null>(null)
+  const { ref: amountRegisterRef, ...amountRegisterRest } = register('amountRaw')
 
   const selectedType = watch('type')
   const amountRaw = watch('amountRaw')
@@ -226,9 +230,26 @@ export const FinanceTransactionModal: React.FC<FinanceTransactionModalProps> = (
               id="tx-amount"
               type="text"
               inputMode="numeric"
-              placeholder="Contoh: 150000"
+              placeholder="Contoh: 150.000"
               disabled={isBusy}
-              {...register('amountRaw')}
+              {...amountRegisterRest}
+              ref={(el) => {
+                amountRegisterRef(el)
+                amountInputRef.current = el
+              }}
+              value={amountRaw || ''}
+              onChange={(e) => {
+                const { formatted, nextCaret } = formatCurrencyInputWithCaret(
+                  e.target.value,
+                  e.target.selectionStart
+                )
+                setValue('amountRaw', formatted, { shouldValidate: true })
+                requestAnimationFrame(() => {
+                  if (amountInputRef.current && document.activeElement === amountInputRef.current) {
+                    amountInputRef.current.setSelectionRange(nextCaret, nextCaret)
+                  }
+                })
+              }}
             />
             <div className="flex items-center justify-between text-[11px]">
               {errors.amountRaw ? (

@@ -213,7 +213,9 @@ export const FinancePage: React.FC = () => {
       if (endDateFilter && tx.transaction_date > endDateFilter) return false
 
       if (normalizedSearch) {
-        const categoryName = tx.category_id ? categoryById.get(tx.category_id)?.name ?? '' : ''
+        const categoryName = tx.category_id
+          ? categoryById.get(tx.category_id)?.name ?? tx.category_name_snapshot ?? ''
+          : tx.category_name_snapshot ?? ''
         const recorderName = membersById[tx.recorded_by]?.full_name ?? ''
         const vendorName = tx.recipient_or_vendor ?? ''
         const purposeText = tx.spending_purpose ?? ''
@@ -293,7 +295,7 @@ export const FinancePage: React.FC = () => {
       tx.id,
       tx.transaction_date,
       tx.type === 'income' ? 'Pemasukan' : 'Pengeluaran',
-      `"${(categoryById.get(tx.category_id || '')?.name || 'Tanpa Kategori').replace(/"/g, '""')}"`,
+      `"${((tx.category_id ? categoryById.get(tx.category_id)?.name : null) || tx.category_name_snapshot || 'Tanpa Kategori').replace(/"/g, '""')}"`,
       tx.amount,
       `"${(tx.description || '').replace(/"/g, '""')}"`,
       `"${(membersById[tx.recorded_by]?.full_name || '-').replace(/"/g, '""')}"`,
@@ -810,6 +812,7 @@ export const FinancePage: React.FC = () => {
                       <tbody className="divide-y divide-warm-200 bg-white">
                         {filteredTransactions.map((tx) => {
                           const category = tx.category_id ? categoryById.get(tx.category_id) : undefined
+                          const categoryLabel = category?.name ?? tx.category_name_snapshot ?? 'Tanpa Kategori'
                           const recorder = membersById[tx.recorded_by]
                           const attachments = attachmentsByTransaction[tx.id] ?? []
                           const statusMeta = getTransactionStatusMeta(tx)
@@ -843,7 +846,7 @@ export const FinancePage: React.FC = () => {
                                 </div>
                               </td>
                               <td className="px-4 py-3 whitespace-nowrap text-charcoal-muted">
-                                {category?.name || 'Tanpa Kategori'}
+                                {categoryLabel}
                               </td>
                               <td className="px-4 py-3 whitespace-nowrap">
                                 <Badge variant={tx.type === 'income' ? 'success' : 'secondary'}>
@@ -922,6 +925,7 @@ export const FinancePage: React.FC = () => {
                   <div className="lg:hidden space-y-3">
                     {filteredTransactions.map((tx) => {
                       const category = tx.category_id ? categoryById.get(tx.category_id) : undefined
+                      const categoryLabel = category?.name ?? tx.category_name_snapshot ?? 'Tanpa Kategori'
                       const recorder = membersById[tx.recorded_by]
                       const attachments = attachmentsByTransaction[tx.id] ?? []
                       const statusMeta = getTransactionStatusMeta(tx)
@@ -966,7 +970,7 @@ export const FinancePage: React.FC = () => {
 
                           <div className="flex items-center justify-between pt-1 border-t border-warm-100">
                             <div className="text-[11px] text-charcoal-muted">
-                              <div>{category?.name || 'Tanpa Kategori'}</div>
+                              <div>{categoryLabel}</div>
                               <div>Pencatat: {recorder?.full_name || 'Pengurus KKN'}</div>
                             </div>
                             <div
@@ -1315,6 +1319,7 @@ export const FinancePage: React.FC = () => {
             open={catModalOpen}
             onClose={() => setCatModalOpen(false)}
             categories={categories}
+            transactions={scopedTransactions}
           />
           <FinanceReversalModal
             transaction={reversalTarget}

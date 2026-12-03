@@ -15,6 +15,56 @@ const IDR_FORMATTER = new Intl.NumberFormat('id-ID', {
   maximumFractionDigits: 0,
 })
 
+const ID_NUMBER_FORMATTER = new Intl.NumberFormat('id-ID', {
+  maximumFractionDigits: 0,
+})
+
+export function formatIndonesianNumber(value: number | string): string {
+  const numeric = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(numeric)) return '0'
+  return ID_NUMBER_FORMATTER.format(numeric)
+}
+
+export function formatCurrencyInputWithCaret(
+  rawValue: string,
+  selectionStart: number | null
+): { formatted: string; nextCaret: number } {
+  const digitsBeforeCaret =
+    selectionStart === null
+      ? rawValue.replace(/\D/g, '').length
+      : rawValue.slice(0, selectionStart).replace(/\D/g, '').length
+
+  const digitsOnly = rawValue.replace(/\D/g, '')
+  if (!digitsOnly) {
+    return { formatted: '', nextCaret: 0 }
+  }
+
+  const normalized = digitsOnly.replace(/^0+(?=\d)/, '')
+  const numeric = Number(normalized)
+  if (!Number.isFinite(numeric)) {
+    return { formatted: '', nextCaret: 0 }
+  }
+
+  const formatted = ID_NUMBER_FORMATTER.format(numeric)
+  if (digitsBeforeCaret <= 0) {
+    return { formatted, nextCaret: 0 }
+  }
+
+  let seenDigits = 0
+  let nextCaret = formatted.length
+  for (let i = 0; i < formatted.length; i++) {
+    if (/\d/.test(formatted[i])) {
+      seenDigits++
+      if (seenDigits === digitsBeforeCaret) {
+        nextCaret = i + 1
+        break
+      }
+    }
+  }
+
+  return { formatted, nextCaret }
+}
+
 export function getMakassarDateKey(date: Date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: KKN_TIMEZONE }).format(date)
 }
@@ -389,7 +439,7 @@ export function computeFinanceSummaryAndRecap(
       } else {
         breakdownMap.set(key, {
           categoryId: tx.category_id,
-          categoryName: category?.name ?? 'Tanpa Kategori',
+          categoryName: category?.name ?? tx.category_name_snapshot ?? 'Tanpa Kategori',
           type: tx.type,
           totalAmount: amount,
           transactionCount: 1,
@@ -586,8 +636,10 @@ export function computeExpenditureAnalytics(params: {
     }
 
     // Category aggregation
-    const catId = tx.category_id ?? 'uncategorized'
-    const catName = tx.category_id ? catMap.get(tx.category_id) || 'Kategori Lain' : 'Tanpa Kategori'
+    const catId = tx.category_id ?? (tx.category_name_snapshot ? `snapshot:${tx.category_name_snapshot}` : 'uncategorized')
+    const catName = tx.category_id
+      ? catMap.get(tx.category_id) || tx.category_name_snapshot || 'Kategori Lain'
+      : tx.category_name_snapshot || 'Tanpa Kategori'
     const currentCat = catSums.get(catId) || { categoryId: tx.category_id, name: catName, amount: 0, count: 0 }
     currentCat.amount += amt
     currentCat.count += 1
@@ -915,7 +967,7 @@ export function computeMonthlyLedgerSummaries(
       if (tx.type === 'income') income += amt
       else expense += amt
 
-      const catKey = `${tx.type}::${tx.category_id ?? 'uncategorized'}`
+      const catKey = `${tx.type}::${tx.category_id ?? (tx.category_name_snapshot ? `snapshot:${tx.category_name_snapshot}` : 'uncategorized')}`
       const catObj = tx.category_id ? categoryMap.get(tx.category_id) : undefined
       const existing = catAgg.get(catKey)
       if (existing) {
@@ -924,7 +976,7 @@ export function computeMonthlyLedgerSummaries(
       } else {
         catAgg.set(catKey, {
           categoryId: tx.category_id,
-          categoryName: catObj?.name ?? (tx.category_id ? 'Kategori Lain' : 'Tanpa Kategori'),
+          categoryName: catObj?.name ?? tx.category_name_snapshot ?? (tx.category_id ? 'Kategori Lain' : 'Tanpa Kategori'),
           type: tx.type,
           totalAmount: amt,
           transactionCount: 1,
@@ -991,7 +1043,9 @@ export function generateMonthlyFinanceCSV(params: {
   lines.push('ID Transaksi,Tanggal Transaksi,Jenis,Kategori,Deskripsi,Nominal (Rp),Pihak Terkait,Pencatat')
 
   for (const tx of monthSummary.transactions) {
-    const catName = tx.category_id ? categoryMap.get(tx.category_id)?.name || 'Kategori Lain' : 'Tanpa Kategori'
+    const catName = tx.category_id
+      ? categoryMap.get(tx.category_id)?.name || tx.category_name_snapshot || 'Kategori Lain'
+      : tx.category_name_snapshot || 'Tanpa Kategori'
     const recorderName = membersById[tx.recorded_by]?.full_name || '-'
     const party = tx.recipient_or_vendor?.trim() || '-'
     lines.push(
