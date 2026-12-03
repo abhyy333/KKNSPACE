@@ -408,12 +408,23 @@ export async function requestFinanceReset(params: {
   return data as FinanceResetRequest
 }
 
+export async function fetchMyPendingFinanceResets(): Promise<FinanceResetRequest[]> {
+  const { data, error } = await supabase.rpc('get_my_pending_finance_resets')
+  if (error) {
+    throw new Error(`Gagal memeriksa antrean persetujuan reset: ${error.message}`)
+  }
+  return (data as FinanceResetRequest[]) ?? []
+}
+
 export async function reviewFinanceResetRequest(params: {
   requestId: string
   decision: 'approved' | 'rejected'
   notes?: string
 }): Promise<FinanceResetRequest> {
   const cleanNotes = params.notes?.trim() || null
+  if (params.decision === 'rejected' && (!cleanNotes || cleanNotes.length < 3)) {
+    throw new Error('Alasan penolakan wajib diisi (minimal 3 karakter).')
+  }
   const { data, error } = await supabase.rpc('review_finance_reset_request', {
     p_request_id: params.requestId,
     p_decision: params.decision,

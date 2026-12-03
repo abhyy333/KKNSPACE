@@ -84,6 +84,7 @@ export const FinanceResetApprovalSection: React.FC<FinanceResetApprovalSectionPr
   onCancel,
 }) => {
   const [notes, setNotes] = useState('')
+  const [noteError, setNoteError] = useState<string | null>(null)
   const [confirmApproveOpen, setConfirmApproveOpen] = useState(false)
   const [isProcessing, setIsProcessing] = useState(false)
   const [showAuditLog, setShowAuditLog] = useState(false)
@@ -127,6 +128,11 @@ export const FinanceResetApprovalSection: React.FC<FinanceResetApprovalSectionPr
 
   const handleDecision = async (decision: 'approved' | 'rejected') => {
     if (!activeRequest || isProcessing) return
+    if (decision === 'rejected' && notes.trim().length < 3) {
+      setNoteError('Alasan penolakan wajib diisi (minimal 3 karakter).')
+      return
+    }
+    setNoteError(null)
     setIsProcessing(true)
     try {
       await onReview(activeRequest.id, decision, notes.trim() || undefined)
@@ -285,36 +291,42 @@ export const FinanceResetApprovalSection: React.FC<FinanceResetApprovalSectionPr
             </div>
 
             {canReviewActive && (
-              <div className="pt-2 border-t border-warm-200 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                <Input
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Catatan persetujuan / penolakan (opsional)..."
-                  className="text-xs h-8 flex-1"
-                  disabled={isProcessing}
-                />
-                <div className="flex items-center gap-2 shrink-0">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
+              <div className="pt-2 border-t border-warm-200 space-y-1.5">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <Input
+                    value={notes}
+                    onChange={(e) => {
+                      setNotes(e.target.value)
+                      if (noteError) setNoteError(null)
+                    }}
+                    placeholder="Catatan persetujuan (opsional) atau alasan penolakan (wajib jika menolak)..."
+                    className="text-xs h-8 flex-1"
                     disabled={isProcessing}
-                    onClick={() => void handleDecision('rejected')}
-                    className="text-xs h-8 border-rose-300 text-rose-700 hover:bg-rose-50"
-                  >
-                    Tolak
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={isProcessing}
-                    onClick={() => setConfirmApproveOpen(true)}
-                    className="text-xs h-8 bg-sage-700 hover:bg-sage-800 text-white"
-                  >
-                    <ShieldCheck className="h-3.5 w-3.5 mr-1" />
-                    Setujui Reset
-                  </Button>
+                  />
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={isProcessing}
+                      onClick={() => void handleDecision('rejected')}
+                      className="text-xs h-8 border-rose-300 text-rose-700 hover:bg-rose-50"
+                    >
+                      Tolak
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={isProcessing}
+                      onClick={() => setConfirmApproveOpen(true)}
+                      className="text-xs h-8 bg-sage-700 hover:bg-sage-800 text-white"
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5 mr-1" />
+                      Setujui Reset
+                    </Button>
+                  </div>
                 </div>
+                {noteError && <p className="text-[11px] text-rose-700">{noteError}</p>}
               </div>
             )}
           </CardContent>

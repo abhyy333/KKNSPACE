@@ -1,13 +1,20 @@
-import React, { useState } from 'react'
-import { Outlet } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import React, { useEffect, useMemo, useState } from 'react'
+import { Outlet, useNavigate } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { WorkspaceSidebar } from './WorkspaceSidebar'
 import { WorkspaceTopbar } from './WorkspaceTopbar'
+import { FinanceResetPriorityModal } from '@/components/workspace/FinanceResetPriorityModal'
+import { useToast } from '@/components/ui/toast'
 import { useAuth } from '@/hooks/useAuth'
+import { supabase } from '@/lib/supabase'
 import {
   fetchGroupSettings,
   fetchPublishedAnnouncementsPreview,
 } from '@/services/dashboardApi'
+import {
+  fetchMyPendingFinanceResets,
+  reviewFinanceResetRequest,
+} from '@/services/financeApi'
 import { fetchOwnDirectoryProfile } from '@/services/membersApi'
 import { getPrivateFileSignedUrl } from '@/services/storageApi'
 import { SeoHead } from '@/components/seo/SeoHead'
@@ -22,7 +29,53 @@ const ROLE_LABELS: Record<string, string> = {
 
 export const WorkspaceLayout: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [dismissedResetIds, setDismissedResetIds] = useState<string[]>([])
   const { user, profile, membership, isSuperAdmin } = useAuth()
+  const { toast } = useToast()
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+
+  useEffect(() => {
+    setDismissedResetIds([])
+  }, [user?.id])
+
+  const { data: pendingResetApprovals = [] } = useQuery({
+    queryKey: ['workspace', 'finance-reset-pending-approvals', user?.id ?? null],
+    queryFn: fetchMyPendingFinanceResets,
+    enabled: Boolean(user?.id),
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
+  })
+
+  useEffect(() => {
+    if (!user?.id) return
+    const channel = supabase
+      .channel(`finance-reset-approvals-${user.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'finance_reset_requests',
+        },
+        () => {
+          void queryClient.invalidateQueries({
+            queryKey: ['workspace', 'finance-reset-pending-approvals'],
+          })
+          void queryClient.invalidateQueries({ queryKey: ['workspace', 'finance'] })
+        }
+      )
+      .subscribe()
+
+    return () => {
+      void supabase.removeChannel(channel)
+    }
+  }, [user?.id, queryClient])
+
+  const visiblePendingResets = useMemo(
+    () => pendingResetApprovals.filter((req) => !dismissedResetIds.includes(req.id)),
+    [pendingResetApprovals, dismissedResetIds]
+  )
 
   const { data: groupSettings } = useQuery({
     queryKey: ['workspace', 'group-settings'],
@@ -106,6 +159,43 @@ export const WorkspaceLayout: React.FC = () => {
           </div>
         </main>
       </div>
+
+      <FinanceResetPriorityModal
+        requests={visiblePendingResets}
+        onDismissForSession={(requestId) =>
+          setDismissedResetIds((prev) => (prev.includes(requestId) ? prev : [...prev, requestId]))
+        }
+        onViewDetails={(requestId) => {
+          setDismissedResetIds((prev) => (prev.includes(requestId) ? prev : [...prev, requestId]))
+          navigate('/workspace/finance')
+        }}
+        onReview={async (requestId, decision, notes) => {
+          const updated = await reviewFinanceResetRequest({ requestId, decision, notes })
+          await Promise.all([
+            queryClient.invalidateQueries({
+              queryKey: ['workspace', 'finance-reset-pending-approvals'],
+            }),
+            queryClient.invalidateQueries({ queryKey: ['workspace', 'finance'] }),
+            queryClient.invalidateQueries({ queryKey: ['workspace', 'finance-reset-precheck'] }),
+            queryClient.invalidateQueries({ queryKey: ['workspace', 'overview-metrics'] }),
+          ])
+          toast({
+            title:
+              updated.status === 'completed'
+                ? 'Reset Keuangan Selesai'
+                : decision === 'rejected'
+                  ? 'Pengajuan Reset Ditolak'
+                  : 'Persetujuan Tercatat',
+            description:
+              updated.status === 'completed'
+                ? 'Seluruh transaksi periode berjalan telah dihapus dan saldo kas kembali ke Rp 0.'
+                : decision === 'rejected'
+                  ? 'Pengajuan reset ditolak dan tidak dieksekusi.'
+                  : 'Menunggu persetujuan pihak kedua sebelum reset dieksekusi.',
+            variant: decision === 'rejected' ? 'info' : 'success',
+          })
+        }}
+      />
     </div>
   )
 }
