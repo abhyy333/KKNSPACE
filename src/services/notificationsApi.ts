@@ -51,42 +51,63 @@ async function getAccessToken(): Promise<string> {
 }
 
 async function invokeWebPushFunction<T = Record<string, unknown>>(
-  body: Record<string, unknown>,
-  options?: { keepalive?: boolean }
+  functionName: 'web-push-config' | 'web-push-dispatch',
+  body?: Record<string, unknown>,
+  options?: { keepalive?: boolean; method?: 'GET' | 'POST' }
 ): Promise<T> {
   const token = await getAccessToken()
-  const url = `${env.VITE_SUPABASE_URL}/functions/v1/web-push-dispatch`
+  const url = `${env.VITE_SUPABASE_URL}/functions/v1/${functionName}`
+  const method = options?.method ?? 'POST'
 
   let res: Response
   try {
     res = await fetch(url, {
-      method: 'POST',
+      method,
       keepalive: options?.keepalive ?? false,
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
         apikey: env.VITE_SUPABASE_PUBLISHABLE_KEY,
       },
-      body: JSON.stringify(body),
+      ...(method === 'POST' ? { body: JSON.stringify(body ?? {}) } : {}),
     })
   } catch (err) {
     const rawMsg = err instanceof Error ? err.message : String(err)
     throw new Error(
-      `Gagal terhubung ke layanan Web Push (Edge Function 'web-push-dispatch' belum aktif/di-deploy atau koneksi terputus). Detail: ${rawMsg}`
+      `Gagal terhubung ke server Supabase (${functionName}) karena kendala jaringan atau CORS preflight. Detail: ${rawMsg}`
     )
   }
 
-  const payload = await res.json().catch(() => ({}))
+  const payload = (await res.json().catch(() => ({}))) as {
+    error?: string
+    message?: string
+    code?: string
+  }
+
   if (!res.ok) {
-    if (res.status === 404 || (payload as { code?: string })?.code === 'NOT_FOUND') {
+    if (res.status === 404 || payload.code === 'NOT_FOUND') {
       throw new Error(
-        `Edge Function 'web-push-dispatch' belum ditemukan di Supabase (${env.VITE_SUPABASE_URL}). Pastikan function sudah di-deploy.`
+        `Edge Function '${functionName}' belum di-deploy ke Supabase (HTTP 404).`
+      )
+    }
+    if (res.status === 401 || res.status === 403) {
+      throw new Error(
+        payload.error ||
+          payload.message ||
+          `Akses ke layanan notifikasi ditolak (HTTP ${res.status}). Pastikan Anda masuk dengan akun anggota aktif.`
+      )
+    }
+    if (res.status === 503 || payload.code === 'VAPID_NOT_CONFIGURED') {
+      throw new Error(
+        payload.error ||
+          payload.message ||
+          'Konfigurasi VAPID server belum lengkap pada Edge Function Secrets Supabase (HTTP 503).'
       )
     }
     throw new Error(
-      (payload as { error?: string; message?: string })?.error ||
-        (payload as { message?: string })?.message ||
-        `Gagal memanggil layanan notifikasi (HTTP ${res.status})`
+      payload.error ||
+        payload.message ||
+        `Gagal memanggil layanan notifikasi '${functionName}' (HTTP ${res.status}).`
     )
   }
 
@@ -263,10 +284,28 @@ export async function saveMyPushSubscription(params: {
         'Fungsi database Web Push (upsert_my_push_subscription) belum tersedia. Pastikan migrasi database notifikasi sudah diterapkan di Supabase.'
       )
     }
+    if (error?.code === '42501') {
+      throw new Error(
+        error.message ||
+          'Endpoint perangkat ini masih terhubung ke akun lain. Keluar dari akun sebelumnya atau reset izin notifikasi browser terlebih dahulu.'
+      )
+    }
     throw new Error(`Gagal mendaftarkan perangkat ke server: ${error?.message || 'Unknown error'}`)
   }
 
   return String(data)
+}
+
+export async function unsubscribeMyPushSubscriptionByEndpoint(endpoint: string): Promise<boolean> {
+  const { data, error } = await supabase.rpc('unsubscribe_my_push_subscription', {
+    p_endpoint: endpoint,
+  })
+
+  if (error) {
+    throw new Error(`Gagal melepas subscription perangkat: ${error.message}`)
+  }
+
+  return Boolean(data)
 }
 
 export async function setPushSubscriptionActive(
@@ -313,9 +352,11 @@ export async function fetchVapidPublicKey(): Promise<{
   configured: boolean
   publicKey: string | null
 }> {
-  return invokeWebPushFunction<{ configured: boolean; publicKey: string | null }>({
-    action: 'get_public_key',
-  })
+  return invokeWebPushFunction<{ configured: boolean; publicKey: string | null }>(
+    'web-push-config',
+    undefined,
+    { method: 'GET' }
+  )
 }
 
 export async function sendTestDevicePushNotification(): Promise<{
@@ -327,7 +368,7 @@ export async function sendTestDevicePushNotification(): Promise<{
   message?: string
   errors?: string[]
 }> {
-  return invokeWebPushFunction({
+  return invokeWebPushFunction('web-push-dispatch', {
     action: 'send_test',
   })
 }
@@ -335,6 +376,7 @@ export async function sendTestDevicePushNotification(): Promise<{
 export async function dispatchPendingPushNotifications(): Promise<void> {
   try {
     await invokeWebPushFunction(
+      'web-push-dispatch',
       { action: 'dispatch_pending' },
       { keepalive: true }
     )

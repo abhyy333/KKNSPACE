@@ -21,6 +21,9 @@ verify_jwt = true
 [functions.workspace-get-signed-url]
 verify_jwt = true
 
+[functions.web-push-config]
+verify_jwt = true
+
 [functions.web-push-dispatch]
 verify_jwt = true
 

@@ -2,6 +2,7 @@ import type { PushPlatform } from '@/types/database'
 import {
   fetchVapidPublicKey,
   saveMyPushSubscription,
+  unsubscribeMyPushSubscriptionByEndpoint,
   updateMyNotificationPreferences,
 } from '@/services/notificationsApi'
 
@@ -308,4 +309,22 @@ export async function unsubscribeBrowserPushOnly(): Promise<string | null> {
 
 export async function disableGlobalPushPreference(): Promise<void> {
   await updateMyNotificationPreferences({ push_enabled: false })
+}
+
+export async function cleanupDevicePushOnLogout(): Promise<void> {
+  try {
+    const existing = await getCurrentBrowserPushSubscription()
+    if (!existing) return
+
+    if (existing.endpoint) {
+      await Promise.race([
+        unsubscribeMyPushSubscriptionByEndpoint(existing.endpoint).catch(() => false),
+        new Promise((resolve) => setTimeout(resolve, 2000)),
+      ])
+    }
+
+    await existing.unsubscribe().catch(() => false)
+  } catch {
+    // Non-blocking best-effort cleanup so sign-out never stalls
+  }
 }

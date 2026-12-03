@@ -66,32 +66,51 @@ Deno.serve(async (req) => {
 
   try {
     const supabaseAdmin = getSupabaseAdmin()
-    const caller = await requireAuthenticatedUser(req, supabaseAdmin)
+    const authHeader = (req.headers.get('authorization') || req.headers.get('Authorization') || '').trim()
+    const bearerToken = authHeader.replace(/^Bearer\s+/i, '').trim()
+    const serviceRoleKey = (Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '').trim()
+    const isServiceRoleCall = Boolean(serviceRoleKey && bearerToken && bearerToken === serviceRoleKey)
 
-    // Verify caller has active workspace access
-    const [profileRes, adminRes, membershipRes] = await Promise.all([
-      supabaseAdmin.from('profiles').select('is_active').eq('id', caller.id).maybeSingle(),
-      supabaseAdmin.from('system_admins').select('user_id').eq('user_id', caller.id).maybeSingle(),
-      supabaseAdmin
-        .from('memberships')
-        .select('role, status')
-        .eq('user_id', caller.id)
-        .eq('status', 'active')
-        .maybeSingle(),
-    ])
+    let caller: { id: string; email?: string } | null = null
+    let isSuperAdmin = false
 
-    if (profileRes.data && profileRes.data.is_active === false) {
-      return errorResponse('Forbidden: Akun Anda sedang dinonaktifkan.', 403)
-    }
+    if (!isServiceRoleCall) {
+      caller = await requireAuthenticatedUser(req, supabaseAdmin)
 
-    const isSuperAdmin = Boolean(adminRes.data)
-    const isActiveMember = Boolean(membershipRes.data)
+      // Verify caller has active workspace access
+      const [profileRes, adminRes, membershipRes] = await Promise.all([
+        supabaseAdmin.from('profiles').select('is_active').eq('id', caller.id).maybeSingle(),
+        supabaseAdmin.from('system_admins').select('user_id').eq('user_id', caller.id).maybeSingle(),
+        supabaseAdmin
+          .from('memberships')
+          .select('role, status')
+          .eq('user_id', caller.id)
+          .eq('status', 'active')
+          .maybeSingle(),
+      ])
 
-    if (!isSuperAdmin && !isActiveMember) {
-      return errorResponse('Forbidden: Akses workspace aktif diperlukan.', 403)
+      if (profileRes.data && profileRes.data.is_active === false) {
+        return errorResponse('Forbidden: Akun Anda sedang dinonaktifkan.', 403)
+      }
+
+      isSuperAdmin = Boolean(adminRes.data)
+      const isActiveMember = Boolean(membershipRes.data)
+
+      if (!isSuperAdmin && !isActiveMember) {
+        return errorResponse('Forbidden: Akses workspace aktif diperlukan.', 403)
+      }
     }
 
     const body = await req.json().catch(() => ({}))
+    const webhookRecordId =
+      body &&
+      typeof body === 'object' &&
+      body.type === 'INSERT' &&
+      body.table === 'notifications' &&
+      body.record &&
+      typeof body.record.id === 'string'
+        ? body.record.id
+        : null
     const action = typeof body.action === 'string' ? body.action.trim() : 'dispatch_pending'
 
     const vapidPublicKey = (Deno.env.get('VAPID_PUBLIC_KEY') || '').trim()
@@ -100,29 +119,26 @@ Deno.serve(async (req) => {
       Deno.env.get('VAPID_SUBJECT') || 'mailto:admin@kknspace.vercel.app'
     ).trim()
 
-    if (action === 'get_public_key') {
-      const configured = Boolean(vapidPublicKey && vapidPrivateKey)
-      return jsonResponse({
-        configured,
-        publicKey: configured ? vapidPublicKey : null,
-      })
+    if (!vapidPublicKey || !vapidPrivateKey) {
+      return errorResponse(
+        'VAPID_PUBLIC_KEY dan VAPID_PRIVATE_KEY belum dikonfigurasi pada Edge Function Secrets Supabase.',
+        503,
+        'VAPID_NOT_CONFIGURED'
+      )
     }
 
-    if (!vapidPublicKey || !vapidPrivateKey) {
-      return jsonResponse(
-        {
-          ok: false,
-          configured: false,
-          sent: 0,
-          message:
-            'VAPID_PUBLIC_KEY dan VAPID_PRIVATE_KEY belum dikonfigurasi pada Edge Function Secrets Supabase.',
-        },
-        200
-      )
+    if (action === 'get_public_key') {
+      return jsonResponse({
+        configured: true,
+        publicKey: vapidPublicKey,
+      })
     }
 
     // Action: Send a real test notification to caller's active devices
     if (action === 'send_test') {
+      if (!caller) {
+        return errorResponse('send_test memerlukan sesi user terautentikasi.', 400)
+      }
       const eventKey = `test_push:${caller.id}:${Date.now()}`
       const { data: insertedNotif, error: insertErr } = await supabaseAdmin
         .from('notifications')
@@ -251,7 +267,11 @@ Deno.serve(async (req) => {
       .order('created_at', { ascending: true })
       .limit(50)
 
-    if (!isSuperAdmin) {
+    if (webhookRecordId) {
+      pendingQuery = pendingQuery.eq('id', webhookRecordId)
+    }
+
+    if (!isServiceRoleCall && !isSuperAdmin && caller) {
       pendingQuery = pendingQuery.or(`actor_id.eq.${caller.id},user_id.eq.${caller.id}`)
     }
 
@@ -377,6 +397,14 @@ Deno.serve(async (req) => {
         })
         .eq('id', notif.id)
     }
+
+    // Prune long-inactive/expired subscriptions (>30 days) so stale endpoints do not accumulate
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
+    await supabaseAdmin
+      .from('push_subscriptions')
+      .delete()
+      .eq('is_active', false)
+      .lt('updated_at', thirtyDaysAgo)
 
     return jsonResponse({
       ok: true,
