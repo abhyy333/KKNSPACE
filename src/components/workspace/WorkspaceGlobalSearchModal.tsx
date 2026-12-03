@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '@/lib/supabase'
 import {
@@ -302,10 +303,11 @@ export const WorkspaceGlobalSearchModal: React.FC<WorkspaceGlobalSearchModalProp
   }
 
   if (!open) return null
+  if (typeof document === 'undefined') return null
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-charcoal/40 p-4 pt-16 sm:pt-24 backdrop-blur-xs transition-opacity animate-fade-in"
+      className="fixed inset-0 z-[80] flex items-start justify-center bg-charcoal/40 p-4 pt-16 sm:pt-24 backdrop-blur-xs transition-opacity animate-fade-in"
       onClick={onClose}
     >
       <div
@@ -430,6 +432,7 @@ export const WorkspaceGlobalSearchModal: React.FC<WorkspaceGlobalSearchModalProp
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }

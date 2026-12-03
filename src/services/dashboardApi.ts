@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { computeFinanceSummaryAndRecap } from '@/lib/finance'
 import { supabase } from '@/lib/supabase'
+import { dispatchPendingPushNotifications } from '@/services/notificationsApi'
 import type {
   Announcement,
   AnnouncementStatus,
@@ -421,6 +422,10 @@ export async function createAnnouncement(input: AnnouncementFormInput): Promise<
     throw new Error(`Gagal menyimpan pengumuman: ${error.message}`)
   }
 
+  if (parsed.status === 'published') {
+    void dispatchPendingPushNotifications()
+  }
+
   return data as Announcement
 }
 
@@ -460,6 +465,10 @@ export async function updateAnnouncement(
 
   if (error) {
     throw new Error(`Gagal memperbarui pengumuman: ${error.message}`)
+  }
+
+  if (parsed.status === 'published') {
+    void dispatchPendingPushNotifications()
   }
 
   return data as Announcement

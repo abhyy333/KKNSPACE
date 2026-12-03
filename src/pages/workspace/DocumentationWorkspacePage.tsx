@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ConfirmDialog, Modal } from '@/components/ui/dialog'
+import { PhotoLightboxModal } from '@/components/common/PhotoLightboxModal'
 import { useToast } from '@/components/ui/toast'
 import { useAuth } from '@/hooks/useAuth'
 import { fetchWorkspaceMembers } from '@/services/dashboardApi'
@@ -938,14 +939,31 @@ export const DocumentationWorkspacePage: React.FC = () => {
       </Modal>
 
       {/* Modal Preview Lightbox */}
+      {previewAsset && !previewAsset.file?.mime_type.startsWith('video/') && (
+        <PhotoLightboxModal
+          open={Boolean(previewAsset)}
+          onClose={() => setPreviewAsset(null)}
+          photos={[
+            {
+              id: previewAsset.id,
+              file_id: previewAsset.file_id,
+              title: previewAsset.title,
+              caption: previewAsset.caption,
+              original_name: previewAsset.file?.original_name,
+            },
+          ]}
+          onDownload={() => handleDownload(previewAsset)}
+        />
+      )}
+
       <Modal
-        open={Boolean(previewAsset)}
+        open={Boolean(previewAsset && previewAsset.file?.mime_type.startsWith('video/'))}
         onClose={() => setPreviewAsset(null)}
         title={previewAsset?.title || previewAsset?.file?.original_name || 'Pratinjau Media'}
         description={previewAsset?.caption ?? undefined}
         maxWidthClass="max-w-2xl"
       >
-        {previewAsset && (
+        {previewAsset && previewAsset.file?.mime_type.startsWith('video/') && (
           <div className="space-y-4">
             <div className="rounded-lg overflow-hidden bg-warm-100 border border-warm-200 flex items-center justify-center min-h-[260px]">
               {isLoadingPreview ? (
@@ -954,17 +972,11 @@ export const DocumentationWorkspacePage: React.FC = () => {
                 <p className="text-xs text-charcoal-muted">
                   Tidak dapat memuat pratinjau media.
                 </p>
-              ) : previewAsset.file?.mime_type.startsWith('video/') ? (
+              ) : (
                 <video
                   src={previewSignedUrl.signedUrl}
                   controls
                   className="max-h-[420px] w-full"
-                />
-              ) : (
-                <img
-                  src={previewSignedUrl.signedUrl}
-                  alt={previewAsset.title || 'Dokumentasi'}
-                  className="max-h-[460px] w-auto object-contain"
                 />
               )}
             </div>

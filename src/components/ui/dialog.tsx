@@ -3,46 +3,7 @@ import { createPortal } from 'react-dom'
 import { X, Loader2 } from 'lucide-react'
 import { Button } from './button'
 import { cn } from '@/lib/utils'
-
-let modalCount = 0
-let originalHtmlOverflow = ''
-let originalBodyOverflow = ''
-let originalBodyTouchAction = ''
-
-function lockBodyScroll() {
-  if (typeof document === 'undefined') return
-  if (modalCount === 0) {
-    const scrollBarWidth = window.innerWidth - document.documentElement.clientWidth
-
-    originalHtmlOverflow = document.documentElement.style.overflow || ''
-    originalBodyOverflow = document.body.style.overflow || ''
-    originalBodyTouchAction = document.body.style.touchAction || ''
-    document.body.dataset.originalPaddingRight = document.body.style.paddingRight || ''
-
-    document.documentElement.style.overflow = 'hidden'
-    document.body.style.overflow = 'hidden'
-    document.body.style.touchAction = 'none'
-    if (scrollBarWidth > 0) {
-      document.body.style.paddingRight = `${scrollBarWidth}px`
-    }
-  }
-  modalCount++
-}
-
-function unlockBodyScroll() {
-  if (typeof document === 'undefined') return
-  modalCount = Math.max(0, modalCount - 1)
-  if (modalCount === 0) {
-    const originalPaddingRight = document.body.dataset.originalPaddingRight || ''
-
-    document.documentElement.style.overflow = originalHtmlOverflow
-    document.body.style.overflow = originalBodyOverflow
-    document.body.style.touchAction = originalBodyTouchAction
-    document.body.style.paddingRight = originalPaddingRight
-
-    delete document.body.dataset.originalPaddingRight
-  }
-}
+import { lockPageScroll, unlockPageScroll } from '@/lib/scrollLock'
 
 /**
  * Transforms standard max-w-* classes (e.g., 'max-w-2xl') to responsive 'sm:max-w-2xl'
@@ -102,9 +63,9 @@ export const Modal: React.FC<ModalProps> = ({
 
   useEffect(() => {
     if (!open) return
-    lockBodyScroll()
+    lockPageScroll()
     return () => {
-      unlockBodyScroll()
+      unlockPageScroll()
     }
   }, [open])
 
@@ -112,7 +73,7 @@ export const Modal: React.FC<ModalProps> = ({
   if (typeof document === 'undefined') return null
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 overflow-y-auto overscroll-contain select-text">
+    <div className="fixed inset-0 z-[80] flex items-center justify-center p-2 sm:p-4 overflow-y-auto overscroll-contain select-text">
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-charcoal/50 backdrop-blur-xs transition-opacity"

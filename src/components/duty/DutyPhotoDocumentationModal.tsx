@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Modal } from '@/components/ui/dialog'
+import { PhotoLightboxModal } from '@/components/common/PhotoLightboxModal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -104,14 +105,6 @@ export const DutyPhotoDocumentationModal: React.FC<DutyPhotoDocumentationModalPr
   const [uploadProgress, setUploadProgress] = useState<{ current: number; total: number } | null>(null)
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [lightboxPhoto, setLightboxPhoto] = useState<DutyShiftDocumentation | null>(null)
-
-  const { data: lightboxUrl } = useQuery({
-    queryKey: ['signed-url', lightboxPhoto?.file_id, false],
-    queryFn: () =>
-      lightboxPhoto ? getPrivateFileSignedUrl(lightboxPhoto.file_id, false) : null,
-    enabled: Boolean(lightboxPhoto),
-    staleTime: 300_000,
-  })
 
   const deletePhotoMutation = useMutation({
     mutationFn: deleteDutyShiftPhoto,
@@ -483,82 +476,30 @@ export const DutyPhotoDocumentationModal: React.FC<DutyPhotoDocumentationModalPr
         </div>
       </Modal>
 
-      {/* Lightbox Modal */}
+      {/* Lightbox Modal with Zoom, Pan & Scroll Lock */}
       {lightboxPhoto && (
-        <Modal
+        <PhotoLightboxModal
           open={Boolean(lightboxPhoto)}
           onClose={() => setLightboxPhoto(null)}
-          title={lightboxPhoto.caption || 'Foto Dokumentasi Piket Posko'}
-          maxWidthClass="max-w-2xl"
-          scrollableContent={false}
-        >
-          <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-3">
-              <div className="relative aspect-4/3 sm:aspect-16/10 w-full overflow-hidden rounded-lg bg-black flex items-center justify-center">
-                {lightboxUrl?.signedUrl ? (
-                  <img
-                    src={lightboxUrl.signedUrl}
-                    alt={lightboxPhoto.caption || 'Pratinjau'}
-                    className="max-h-full max-w-full object-contain"
-                  />
-                ) : (
-                  <Loader2 className="h-8 w-8 animate-spin text-white" />
-                )}
-              </div>
-
-              {lightboxPhoto.caption && (
-                <p className="text-xs text-charcoal bg-warm-50 p-2.5 rounded-lg border border-warm-200">
-                  {lightboxPhoto.caption}
-                </p>
-              )}
-
-              <div className="flex flex-wrap items-center justify-between text-xs text-charcoal-muted pt-1">
-                <span className="flex items-center gap-1.5">
-                  <User className="h-3.5 w-3.5 text-forest" />
-                  Diunggah oleh:{' '}
-                  <strong className="text-charcoal">
-                    {membersMap.get(lightboxPhoto.uploaded_by)?.full_name || 'Anggota Posko'}
-                  </strong>
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <Clock className="h-3.5 w-3.5 text-forest" />
-                  {new Date(lightboxPhoto.created_at).toLocaleString('id-ID', {
-                    dateStyle: 'medium',
-                    timeStyle: 'short',
-                  })}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex shrink-0 items-center justify-between border-t border-warm-200 bg-warm-50/95 px-4 py-3 sm:px-6 sm:py-3.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  handleDownload(
-                    lightboxPhoto.file_id,
-                    lightboxPhoto.file_object?.original_name || 'piket.jpg'
-                  )
-                }
-                className="h-8 px-3 text-xs gap-1.5"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>Unduh Foto</span>
-              </Button>
-
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setLightboxPhoto(null)}
-                className="h-8 px-3.5 text-xs"
-              >
-                Tutup
-              </Button>
-            </div>
-          </div>
-        </Modal>
+          photos={existingDocs.map((d) => ({
+            id: d.id,
+            file_id: d.file_id,
+            caption: d.caption,
+            title: d.caption || 'Foto Dokumentasi Piket Posko',
+            original_name: d.file_object?.original_name,
+          }))}
+          initialIndex={Math.max(
+            0,
+            existingDocs.findIndex((d) => d.id === lightboxPhoto.id)
+          )}
+          onDownload={(fileId) => {
+            const matched = existingDocs.find((d) => d.file_id === fileId)
+            void handleDownload(
+              fileId,
+              matched?.file_object?.original_name || 'piket.jpg'
+            )
+          }}
+        />
       )}
     </>
   )

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { supabase } from '@/lib/supabase'
 import { uploadPrivateFile } from '@/services/storageApi'
+import { dispatchPendingPushNotifications } from '@/services/notificationsApi'
 import type {
   DocumentItem,
   FileObject,
@@ -113,6 +114,8 @@ export async function createDocumentWithUpload(
     throw new Error(`Gagal menyimpan dokumen: ${error.message}`)
   }
 
+  void dispatchPendingPushNotifications()
+
   return data as DocumentItem
 }
 
@@ -149,6 +152,10 @@ export async function updateDocumentItem(
 
   if (error) {
     throw new Error(`Gagal memperbarui dokumen: ${error.message}`)
+  }
+
+  if (allowPublicationChange) {
+    void dispatchPendingPushNotifications()
   }
 
   return data as DocumentItem

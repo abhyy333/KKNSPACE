@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase'
 import { uploadPrivateFile, getPrivateFileSignedUrl } from '@/services/storageApi'
 import { optimizeImageFile } from '@/lib/imageOptimization'
+import { dispatchPendingPushNotifications } from '@/services/notificationsApi'
 import type {
   InventoryItem,
   InventoryLoan,
@@ -766,6 +767,8 @@ export async function requestInventoryLoan(input: RequestLoanInput): Promise<Inv
     throw new Error(`Gagal mengajukan peminjaman barang: ${error.message}`)
   }
 
+  void dispatchPendingPushNotifications()
+
   return data as InventoryLoan
 }
 
@@ -778,6 +781,8 @@ export async function approveAndHandoutLoan(loanId: string, notes?: string): Pro
   if (error) {
     throw new Error(`Gagal menyetujui peminjaman: ${error.message}`)
   }
+
+  void dispatchPendingPushNotifications()
 }
 
 export async function returnInventoryLoan(
@@ -809,6 +814,8 @@ export async function rejectInventoryLoan(loanId: string, reason: string): Promi
   if (error) {
     throw new Error(`Gagal menolak peminjaman: ${error.message}`)
   }
+
+  void dispatchPendingPushNotifications()
 }
 
 export async function cancelInventoryLoan(loanId: string): Promise<void> {

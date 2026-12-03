@@ -28,6 +28,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useToast } from '@/components/ui/toast'
 import { useAuth } from '@/hooks/useAuth'
 import { ChangePasswordDialog } from '@/components/profile/ChangePasswordDialog'
+import { NotificationPreferencesCard } from '@/components/profile/NotificationPreferencesCard'
 import { ACADEMIC_STATUS_LABELS } from '@/lib/directory'
 import {
   fetchOwnDirectoryProfile,
@@ -755,6 +756,9 @@ export const ProfilePage: React.FC = () => {
             </div>
           </CardContent>
         </Card>
+
+        {/* Notifikasi Perangkat & Preferensi Push */}
+        <NotificationPreferencesCard />
 
         {/* Change Password Dialog Modal */}
         <ChangePasswordDialog

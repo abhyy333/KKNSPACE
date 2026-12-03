@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { supabase } from '@/lib/supabase'
 import { uploadPrivateFile } from '@/services/storageApi'
+import { dispatchPendingPushNotifications } from '@/services/notificationsApi'
 import type { FileObject, MediaAsset, PublicationStatus } from '@/types/database'
 
 // ─── Extended schema for rich documentation fields ──────────────────────────
@@ -242,6 +243,8 @@ export async function createMediaAssetWithUpload(
     }
   }
 
+  void dispatchPendingPushNotifications()
+
   return createdAsset
 }
 
@@ -290,6 +293,10 @@ export async function updateMediaAsset(
 
   if (error) {
     throw new Error(`Gagal memperbarui dokumentasi: ${error.message}`)
+  }
+
+  if (allowPublicationChange) {
+    void dispatchPendingPushNotifications()
   }
 
   return (data as unknown) as MediaAsset

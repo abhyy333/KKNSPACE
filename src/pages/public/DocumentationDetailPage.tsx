@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { PublicDocPhoto } from '@/components/public/PublicDocPhoto'
+import { useImageViewerZoom } from '@/hooks/useImageViewerZoom'
 import {
   fetchPublicDocumentationDetail,
   fetchPublicDocumentationList,
@@ -21,8 +23,13 @@ import {
   ChevronRight,
   Images,
   MapPin,
+  Maximize2,
+  Minimize2,
+  RotateCcw,
   Tag,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -35,38 +42,136 @@ interface LightboxProps {
 }
 
 const Lightbox: React.FC<LightboxProps> = ({ fileId, assetId, alt, onClose }) => {
-  // Close on Escape
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
-  }, [onClose])
+  const {
+    scale,
+    offset,
+    isDragging,
+    isFullscreen,
+    canFullscreen,
+    overlayRef,
+    stageRef,
+    zoomIn,
+    zoomOut,
+    resetZoom,
+    toggleZoom,
+    toggleFullscreen,
+    pointerHandlers,
+  } = useImageViewerZoom({
+    open: true,
+    onClose,
+    resetKey: fileId,
+  })
 
-  return (
+  if (typeof document === 'undefined') return null
+
+  return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-charcoal/90 backdrop-blur-sm"
+      ref={overlayRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label={alt}
+      className="fixed inset-0 z-[95] flex flex-col bg-charcoal/95 backdrop-blur-md text-white select-none overscroll-none"
       onClick={onClose}
     >
-      <button
-        onClick={onClose}
-        className="absolute top-4 right-4 rounded-full bg-white/10 p-2 text-white hover:bg-white/20 transition-colors"
-        aria-label="Tutup"
-      >
-        <X className="h-5 w-5" />
-      </button>
+      {/* Top Toolbar */}
       <div
-        className="max-h-[90vh] max-w-[90vw] overflow-hidden rounded-lg"
+        className="flex items-center justify-between px-4 py-3 bg-charcoal/70 border-b border-white/10 shrink-0"
         onClick={(e) => e.stopPropagation()}
       >
-        <PublicDocPhoto
-          fileId={fileId}
-          assetId={assetId}
-          alt={alt}
-          aspectClass=""
-          className="max-h-[90vh] max-w-[90vw] h-auto w-auto"
-        />
+        <p className="text-xs sm:text-sm font-medium text-white truncate pr-4 max-w-xl">
+          {alt}
+        </p>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-0.5 bg-white/10 rounded-lg p-0.5 border border-white/15">
+            <button
+              type="button"
+              onClick={zoomOut}
+              disabled={scale <= 1}
+              className="p-1.5 rounded text-white/80 hover:text-white hover:bg-white/10 disabled:opacity-30"
+              aria-label="Perkecil zoom"
+            >
+              <ZoomOut className="h-4 w-4" />
+            </button>
+            <span className="px-2 text-[11px] font-mono min-w-10 text-center">
+              {Math.round(scale * 100)}%
+            </span>
+            <button
+              type="button"
+              onClick={zoomIn}
+              disabled={scale >= 4}
+              className="p-1.5 rounded text-white/80 hover:text-white hover:bg-white/10 disabled:opacity-30"
+              aria-label="Perbesar zoom"
+            >
+              <ZoomIn className="h-4 w-4" />
+            </button>
+            {scale > 1 && (
+              <button
+                type="button"
+                onClick={resetZoom}
+                className="p-1.5 rounded text-emerald-300 hover:text-white hover:bg-white/10"
+                aria-label="Reset zoom"
+              >
+                <RotateCcw className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+
+          {canFullscreen && (
+            <button
+              type="button"
+              onClick={() => void toggleFullscreen()}
+              className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white border border-white/15"
+              aria-label={isFullscreen ? 'Keluar fullscreen' : 'Layar penuh'}
+            >
+              {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg bg-white/10 hover:bg-red-500/70 text-white border border-white/15"
+            aria-label="Tutup"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
       </div>
-    </div>
+
+      {/* Stage */}
+      <div
+        ref={stageRef}
+        className="flex-1 flex items-center justify-center p-4 overflow-hidden touch-none"
+      >
+        <div
+          className={`max-h-[85vh] max-w-[92vw] flex items-center justify-center will-change-transform ${
+            isDragging ? '' : 'transition-transform duration-150 ease-out'
+          } ${
+            scale > 1 ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-zoom-in'
+          }`}
+          style={{
+            transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})`,
+          }}
+          {...pointerHandlers}
+          onClick={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => {
+            e.stopPropagation()
+            toggleZoom()
+          }}
+        >
+          <PublicDocPhoto
+            fileId={fileId}
+            assetId={assetId}
+            alt={alt}
+            aspectClass=""
+            fit="contain"
+            className="max-h-[85vh] max-w-[92vw] h-auto w-auto bg-transparent"
+          />
+        </div>
+      </div>
+    </div>,
+    document.body
   )
 }
 
