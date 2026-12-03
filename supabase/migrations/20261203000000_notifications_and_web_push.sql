@@ -326,6 +326,7 @@ DECLARE
   v_uid uuid := auth.uid();
   v_sub_id uuid;
   v_platform text;
+  v_existing_owner uuid;
 BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'Unauthorized: Login diperlukan.' USING ERRCODE = '42501';
@@ -348,10 +349,10 @@ BEGIN
     ELSE 'unknown'
   END;
 
-  -- Remove stale binding if another user previously logged into the exact same browser endpoint
-  DELETE FROM public.push_subscriptions
-  WHERE endpoint = trim(p_endpoint)
-    AND user_id <> v_uid;
+  SELECT user_id INTO v_existing_owner FROM public.push_subscriptions WHERE endpoint = trim(p_endpoint) FOR UPDATE;
+  IF v_existing_owner IS NOT NULL AND v_existing_owner <> v_uid THEN
+    RAISE EXCEPTION 'Endpoint Web Push sudah terdaftar pada akun lain.' USING ERRCODE = '42501';
+  END IF;
 
   INSERT INTO public.push_subscriptions (
     user_id,
@@ -377,7 +378,6 @@ BEGIN
     now()
   )
   ON CONFLICT (endpoint) DO UPDATE SET
-    user_id = v_uid,
     p256dh = EXCLUDED.p256dh,
     auth_secret = EXCLUDED.auth_secret,
     device_label = COALESCE(EXCLUDED.device_label, public.push_subscriptions.device_label),
@@ -386,7 +386,12 @@ BEGIN
     is_active = true,
     last_error = NULL,
     updated_at = now()
+  WHERE public.push_subscriptions.user_id = v_uid
   RETURNING id INTO v_sub_id;
+
+  IF v_sub_id IS NULL THEN
+    RAISE EXCEPTION 'Endpoint Web Push tidak dapat diklaim oleh akun ini.' USING ERRCODE = '42501';
+  END IF;
 
   INSERT INTO public.notification_preferences (user_id, push_enabled, updated_at)
   VALUES (v_uid, true, now())
@@ -400,6 +405,20 @@ $$;
 
 REVOKE ALL ON FUNCTION public.upsert_my_push_subscription(text, text, text, text, text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.upsert_my_push_subscription(text, text, text, text, text, text) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.unsubscribe_my_push_subscription(p_endpoint text)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public, app_private, pg_temp AS $unsubscribe$
+DECLARE v_uid uuid := auth.uid(); v_deleted integer := 0;
+BEGIN
+ IF v_uid IS NULL THEN RAISE EXCEPTION 'Unauthorized' USING ERRCODE = '42501'; END IF;
+ DELETE FROM public.push_subscriptions WHERE endpoint = trim(p_endpoint) AND user_id = v_uid;
+ GET DIAGNOSTICS v_deleted = ROW_COUNT;
+ RETURN v_deleted > 0;
+END;
+$unsubscribe$;
+REVOKE ALL ON FUNCTION public.unsubscribe_my_push_subscription(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.unsubscribe_my_push_subscription(text) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.mark_notification_read(p_notification_id uuid)
 RETURNS void
@@ -950,7 +969,7 @@ BEGIN
   IF TG_OP = 'INSERT' AND NEW.publication_status = 'draft' THEN
     PERFORM app_private.enqueue_notifications(
       'roles',
-      NEW.uploaded_by,
+      NEW.submitted_by,
       'approval',
       'media_review:' || NEW.id::text,
       'Review Publikasi Dokumentasi: ' || v_title,
@@ -976,7 +995,7 @@ BEGIN
       'media_asset',
       NEW.id::text,
       NULL,
-      ARRAY[NEW.uploaded_by],
+      ARRAY[NEW.submitted_by],
       true
     );
   END IF;
@@ -996,7 +1015,7 @@ BEGIN
   IF TG_OP = 'INSERT' AND NEW.publication_status = 'draft' THEN
     PERFORM app_private.enqueue_notifications(
       'roles',
-      NEW.uploaded_by,
+      NEW.submitted_by,
       'approval',
       'doc_review:' || NEW.id::text,
       'Review Dokumen Baru: ' || NEW.title,
@@ -1022,7 +1041,7 @@ BEGIN
       'document',
       NEW.id::text,
       NULL,
-      ARRAY[NEW.uploaded_by],
+      ARRAY[NEW.submitted_by],
       true
     );
   END IF;
@@ -1194,7 +1213,7 @@ BEGIN
   IF TG_OP = 'INSERT' THEN
     PERFORM app_private.enqueue_notifications(
       'roles',
-      NEW.uploaded_by,
+      NEW.submitted_by,
       'approval',
       'report_ver:' || NEW.id::text,
       format('Laporan Baru (Versi %s) Menunggu Review', NEW.version_number),
