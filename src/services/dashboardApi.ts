@@ -217,7 +217,8 @@ export async function fetchDashboardSummary(): Promise<DashboardSummaryData> {
       .from('finance_transactions')
       .select(
         'id, category_id, type, amount, description, transaction_date, recorded_by, reversal_of_transaction_id, correction_reason, created_at',
-      ),
+      )
+      .eq('is_archived', false),
     supabase
       .from('inventory_items')
       .select(
