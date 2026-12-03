@@ -164,6 +164,10 @@ const SponsorsWorkspacePage = lazyWithRetry(() =>
   import('@/pages/workspace/SponsorsWorkspacePage').then((m) => ({ default: m.SponsorsWorkspacePage })),
   'SponsorsWorkspacePage'
 )
+const StakeholdersPage = lazyWithRetry(() =>
+  import('@/pages/workspace/StakeholdersPage').then((m) => ({ default: m.StakeholdersPage })),
+  'StakeholdersPage'
+)
 
 // Admin Pages
 const AdminOverviewPage = lazyWithRetry(() =>
@@ -307,6 +311,8 @@ export const router = createBrowserRouter([
       { path: 'logbook', element: <Navigate to="/workspace" replace /> },
       { path: 'duty', element: withSuspense(<DutyPage />) },
       { path: 'sponsors', element: withSuspense(<SponsorsWorkspacePage />) },
+      { path: 'contacts', element: withSuspense(<StakeholdersPage />) },
+      { path: 'stakeholders', element: <Navigate to="/workspace/contacts" replace /> },
       { path: 'documentation', element: withSuspense(<DocumentationWorkspacePage />) },
       { path: 'documents', element: withSuspense(<DocumentsPage />) },
       { path: 'final-report', element: withSuspense(<FinalReportPage />) },

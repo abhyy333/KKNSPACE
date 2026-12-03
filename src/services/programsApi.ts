@@ -1,12 +1,17 @@
 import { z } from 'zod'
 import { supabase } from '@/lib/supabase'
+import { uploadPrivateFile } from '@/services/storageApi'
 import type {
+  FileObject,
+  MilestoneStatus,
   ProgramAssignment,
   ProgramAssignmentType,
   TaskAssignee,
   TaskItem,
   TaskStatus,
   WorkProgram,
+  WorkProgramMilestone,
+  WorkProgramMilestoneFile,
   WorkProgramStatus,
 } from '@/types/database'
 
@@ -22,6 +27,15 @@ export const workProgramFormSchema = z
       .trim()
       .max(2000, 'Deskripsi maksimal 2000 karakter')
       .optional(),
+    background: z.string().trim().max(3000).optional(),
+    objectives: z.string().trim().max(3000).optional(),
+    targetBeneficiaries: z.string().trim().max(1000).optional(),
+    category: z.string().trim().max(100).optional(),
+    location: z.string().trim().max(200).optional(),
+    plannedBudget: z.number().min(0, 'Anggaran rencana tidak boleh negatif'),
+    successIndicators: z.string().trim().max(2000).optional(),
+    targetOutput: z.string().trim().max(2000).optional(),
+    actualResult: z.string().trim().max(2000).optional(),
     status: z.enum(['planned', 'ongoing', 'completed', 'cancelled']),
     publicationStatus: z.enum(['draft', 'published', 'archived']),
     startDate: z.string().optional(),
@@ -36,6 +50,23 @@ export const workProgramFormSchema = z
   )
 
 export type WorkProgramFormInput = z.infer<typeof workProgramFormSchema>
+
+export const milestoneFormSchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(2, 'Nama milestone minimal 2 karakter')
+    .max(150, 'Nama milestone maksimal 150 karakter'),
+  description: z.string().trim().max(2000).optional(),
+  dueDate: z.string().optional(),
+  picUserId: z.string().optional(),
+  status: z.enum(['not_started', 'in_progress', 'completed', 'delayed']),
+  weight: z.coerce.number().min(0).max(100).default(0),
+  evaluationNotes: z.string().trim().max(2000).optional(),
+  sortOrder: z.coerce.number().int().min(0).default(0),
+})
+
+export type MilestoneFormInput = z.infer<typeof milestoneFormSchema>
 
 export const taskFormSchema = z.object({
   title: z
@@ -74,7 +105,7 @@ export async function fetchProgramsBundle(): Promise<ProgramsBundleData> {
   const [programsRes, assignmentsRes, tasksRes, assigneesRes] = await Promise.all([
     supabase
       .from('work_programs')
-      .select('id, title, description, status, start_date, end_date, publication_status, created_by, created_at, updated_at')
+      .select('*')
       .order('created_at', { ascending: false }),
     supabase
       .from('program_assignments')
@@ -114,13 +145,22 @@ export async function createWorkProgram(
     .insert({
       title: parsed.title,
       description: parsed.description?.trim() ? parsed.description.trim() : null,
+      background: parsed.background?.trim() || null,
+      objectives: parsed.objectives?.trim() || null,
+      target_beneficiaries: parsed.targetBeneficiaries?.trim() || null,
+      category: parsed.category?.trim() || null,
+      location: parsed.location?.trim() || null,
+      planned_budget: Number.isFinite(parsed.plannedBudget) ? parsed.plannedBudget : 0,
+      success_indicators: parsed.successIndicators?.trim() || null,
+      target_output: parsed.targetOutput?.trim() || null,
+      actual_result: parsed.actualResult?.trim() || null,
       status: parsed.status as WorkProgramStatus,
       publication_status: parsed.publicationStatus,
       start_date: parsed.startDate?.trim() ? parsed.startDate.trim() : null,
       end_date: parsed.endDate?.trim() ? parsed.endDate.trim() : null,
       created_by: userId,
     })
-    .select('id, title, description, status, start_date, end_date, publication_status, created_by, created_at, updated_at')
+    .select('*')
     .single()
 
   if (error) {
@@ -141,6 +181,15 @@ export async function updateWorkProgram(
   const payload: Record<string, unknown> = {
     title: parsed.title,
     description: parsed.description?.trim() ? parsed.description.trim() : null,
+    background: parsed.background?.trim() || null,
+    objectives: parsed.objectives?.trim() || null,
+    target_beneficiaries: parsed.targetBeneficiaries?.trim() || null,
+    category: parsed.category?.trim() || null,
+    location: parsed.location?.trim() || null,
+    planned_budget: Number.isFinite(parsed.plannedBudget) ? parsed.plannedBudget : 0,
+    success_indicators: parsed.successIndicators?.trim() || null,
+    target_output: parsed.targetOutput?.trim() || null,
+    actual_result: parsed.actualResult?.trim() || null,
     status: parsed.status as WorkProgramStatus,
     start_date: parsed.startDate?.trim() ? parsed.startDate.trim() : null,
     end_date: parsed.endDate?.trim() ? parsed.endDate.trim() : null,
@@ -155,7 +204,7 @@ export async function updateWorkProgram(
     .from('work_programs')
     .update(payload)
     .eq('id', id)
-    .select('id, title, description, status, start_date, end_date, publication_status, created_by, created_at, updated_at')
+    .select('*')
     .single()
 
   if (error) {
@@ -340,4 +389,375 @@ export async function deleteTask(taskId: string): Promise<void> {
   if (error) {
     throw new Error(`Gagal menghapus tugas: ${error.message}`)
   }
+}
+
+
+// ─── Milestones, Progress Calculation & Integration ───────────────────────────
+
+export interface ProgramProgressMetrics {
+  calculatedPercent: number
+  effectivePercent: number
+  isManualOverride: boolean
+  totalMilestones: number
+  completedCount: number
+  inProgressCount: number
+  delayedCount: number
+  notStartedCount: number
+  remainingCount: number
+  usesWeights: boolean
+  isOverdue: boolean
+}
+
+export function computeProgramProgress(
+  program: WorkProgram,
+  milestones: WorkProgramMilestone[],
+  todayDateKey: string
+): ProgramProgressMetrics {
+  const totalMilestones = milestones.length
+  const completedCount = milestones.filter((m) => m.status === 'completed').length
+  const inProgressCount = milestones.filter((m) => m.status === 'in_progress').length
+  const delayedCount = milestones.filter(
+    (m) =>
+      m.status === 'delayed' ||
+      (m.status !== 'completed' && Boolean(m.due_date && m.due_date < todayDateKey))
+  ).length
+  const notStartedCount = milestones.filter((m) => m.status === 'not_started').length
+  const remainingCount = Math.max(0, totalMilestones - completedCount)
+
+  let calculatedPercent = 0
+  let usesWeights = false
+
+  if (totalMilestones > 0) {
+    const totalWeight = milestones.reduce((acc, m) => acc + Number(m.weight || 0), 0)
+    if (totalWeight > 0) {
+      usesWeights = true
+      const completedWeight = milestones
+        .filter((m) => m.status === 'completed')
+        .reduce((acc, m) => acc + Number(m.weight || 0), 0)
+      calculatedPercent = Math.round((completedWeight / totalWeight) * 100)
+    } else {
+      calculatedPercent = Math.round((completedCount / totalMilestones) * 100)
+    }
+  }
+
+  const hasOverride =
+    program.manual_progress_override !== null &&
+    program.manual_progress_override !== undefined &&
+    Number.isFinite(Number(program.manual_progress_override))
+
+  const effectivePercent = hasOverride
+    ? Math.min(100, Math.max(0, Number(program.manual_progress_override)))
+    : calculatedPercent
+
+  const isOverdue =
+    program.status !== 'completed' &&
+    program.status !== 'cancelled' &&
+    Boolean(program.end_date && program.end_date < todayDateKey)
+
+  return {
+    calculatedPercent,
+    effectivePercent,
+    isManualOverride: hasOverride,
+    totalMilestones,
+    completedCount,
+    inProgressCount,
+    delayedCount,
+    notStartedCount,
+    remainingCount,
+    usesWeights,
+    isOverdue,
+  }
+}
+
+export async function fetchAllProgramMilestones(
+  programId?: string
+): Promise<WorkProgramMilestone[]> {
+  let query = supabase
+    .from('work_program_milestones')
+    .select('*')
+    .order('sort_order', { ascending: true })
+    .order('created_at', { ascending: true })
+
+  if (programId) {
+    query = query.eq('program_id', programId)
+  }
+
+  const { data, error } = await query
+  if (error) {
+    if (
+      error.code === '42P01' ||
+      error.code === 'PGRST205' ||
+      error.message.includes('does not exist') ||
+      error.message.includes('schema cache') ||
+      error.message.includes('relation')
+    ) {
+      return []
+    }
+    throw new Error(`Gagal memuat milestone program kerja: ${error.message}`)
+  }
+
+  return (data ?? []) as WorkProgramMilestone[]
+}
+
+export async function fetchMilestoneFiles(
+  milestoneIds: string[]
+): Promise<Map<string, WorkProgramMilestoneFile[]>> {
+  const map = new Map<string, WorkProgramMilestoneFile[]>()
+  if (milestoneIds.length === 0) return map
+
+  const { data, error } = await supabase
+    .from('work_program_milestone_files')
+    .select('*')
+    .in('milestone_id', milestoneIds)
+    .order('created_at', { ascending: true })
+
+  if (error) {
+    if (error.code === '42P01' || error.message.includes('does not exist')) {
+      return map
+    }
+    throw new Error(`Gagal memuat berkas milestone: ${error.message}`)
+  }
+
+  const rows = (data ?? []) as WorkProgramMilestoneFile[]
+  const fileIds = Array.from(new Set(rows.map((r) => r.file_id)))
+  const fileMap = new Map<string, FileObject>()
+  if (fileIds.length > 0) {
+    const { data: filesData } = await supabase
+      .from('file_objects')
+      .select('id, bucket_id, object_path, original_name, mime_type, file_size, uploaded_by, created_at')
+      .in('id', fileIds)
+    for (const f of (filesData ?? []) as FileObject[]) {
+      fileMap.set(f.id, f)
+    }
+  }
+
+  for (const row of rows) {
+    const list = map.get(row.milestone_id) ?? []
+    list.push({ ...row, file: fileMap.get(row.file_id) ?? null })
+    map.set(row.milestone_id, list)
+  }
+  return map
+}
+
+export async function createProgramMilestone(
+  programId: string,
+  input: MilestoneFormInput
+): Promise<WorkProgramMilestone> {
+  const parsed = milestoneFormSchema.parse(input)
+  const actorId = await getCurrentUserId()
+
+  const { data, error } = await supabase
+    .from('work_program_milestones')
+    .insert({
+      program_id: programId,
+      title: parsed.title,
+      description: parsed.description?.trim() || null,
+      due_date: parsed.dueDate?.trim() || null,
+      pic_user_id: parsed.picUserId?.trim() || null,
+      status: parsed.status as MilestoneStatus,
+      weight: Number.isFinite(parsed.weight) ? parsed.weight : 0,
+      evaluation_notes: parsed.evaluationNotes?.trim() || null,
+      sort_order: parsed.sortOrder,
+      created_by: actorId,
+    })
+    .select('*')
+    .single()
+
+  if (error || !data) {
+    throw new Error(`Gagal menambah milestone: ${error?.message || 'Unknown error'}`)
+  }
+
+  return data as WorkProgramMilestone
+}
+
+function mapMilestoneStatusToTaskStatus(status: MilestoneStatus): TaskStatus {
+  switch (status) {
+    case 'completed':
+      return 'done'
+    case 'in_progress':
+    case 'delayed':
+      return 'in_progress'
+    default:
+      return 'todo'
+  }
+}
+
+export async function updateProgramMilestone(
+  milestoneId: string,
+  input: Partial<MilestoneFormInput> & { linkedTaskId?: string | null; linkedEventId?: string | null }
+): Promise<WorkProgramMilestone> {
+  const payload: Record<string, unknown> = {
+    updated_at: new Date().toISOString(),
+  }
+
+  if (input.title !== undefined) payload.title = input.title.trim()
+  if (input.description !== undefined) payload.description = input.description.trim() || null
+  if (input.dueDate !== undefined) payload.due_date = input.dueDate.trim() || null
+  if (input.picUserId !== undefined) payload.pic_user_id = input.picUserId.trim() || null
+  if (input.status !== undefined) payload.status = input.status
+  if (input.weight !== undefined) payload.weight = input.weight
+  if (input.evaluationNotes !== undefined) {
+    payload.evaluation_notes = input.evaluationNotes.trim() || null
+  }
+  if (input.sortOrder !== undefined) payload.sort_order = input.sortOrder
+  if (input.linkedTaskId !== undefined) payload.linked_task_id = input.linkedTaskId
+  if (input.linkedEventId !== undefined) payload.linked_event_id = input.linkedEventId
+
+  const { data, error } = await supabase
+    .from('work_program_milestones')
+    .update(payload)
+    .eq('id', milestoneId)
+    .select('*')
+    .single()
+
+  if (error || !data) {
+    throw new Error(`Gagal memperbarui milestone: ${error?.message || 'Unknown error'}`)
+  }
+
+  const updated = data as WorkProgramMilestone
+
+  // Sync linked task status if linked_task_id exists
+  if (input.status !== undefined && updated.linked_task_id) {
+    await supabase
+      .from('tasks')
+      .update({
+        status: mapMilestoneStatusToTaskStatus(updated.status),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', updated.linked_task_id)
+      .then(() => undefined, () => undefined)
+  }
+
+  return updated
+}
+
+export async function deleteProgramMilestone(milestoneId: string): Promise<void> {
+  const { error } = await supabase
+    .from('work_program_milestones')
+    .delete()
+    .eq('id', milestoneId)
+
+  if (error) {
+    throw new Error(`Gagal menghapus milestone: ${error.message}`)
+  }
+}
+
+export async function syncMilestoneToTask(
+  milestone: WorkProgramMilestone,
+  programTitle: string
+): Promise<TaskItem> {
+  if (milestone.linked_task_id) {
+    const { data: existing } = await supabase
+      .from('tasks')
+      .select('*')
+      .eq('id', milestone.linked_task_id)
+      .maybeSingle()
+    if (existing) return existing as TaskItem
+  }
+
+  const created = await createTask(
+    {
+      title: `[${programTitle}] ${milestone.title}`,
+      description: milestone.description ?? undefined,
+      programId: milestone.program_id,
+      dueDate: milestone.due_date ?? undefined,
+      status: mapMilestoneStatusToTaskStatus(milestone.status),
+    },
+    milestone.pic_user_id ? [milestone.pic_user_id] : []
+  )
+
+  await updateProgramMilestone(milestone.id, { linkedTaskId: created.id })
+  return created
+}
+
+export async function syncMilestoneToCalendar(
+  milestone: WorkProgramMilestone,
+  programTitle: string
+): Promise<string> {
+  if (milestone.linked_event_id) return milestone.linked_event_id
+  if (!milestone.due_date) {
+    throw new Error('Tetapkan tanggal deadline milestone terlebih dahulu untuk menambahkan ke kalender.')
+  }
+
+  const actorId = await getCurrentUserId()
+  const startAt = `${milestone.due_date}T08:00:00+08:00`
+  const endAt = `${milestone.due_date}T17:00:00+08:00`
+
+  const { data, error } = await supabase
+    .from('calendar_events')
+    .insert({
+      title: `Deadline: ${milestone.title} (${programTitle})`,
+      description: milestone.description || `Tahapan program kerja ${programTitle}`,
+      start_at: startAt,
+      end_at: endAt,
+      category: 'program_kerja',
+      pic_id: milestone.pic_user_id || actorId,
+      related_program_id: milestone.program_id,
+      publication_status: 'published',
+      execution_status: milestone.status === 'completed' ? 'completed' : 'planned',
+      created_by: actorId,
+    })
+    .select('id')
+    .single()
+
+  if (error || !data) {
+    throw new Error(`Gagal menambahkan deadline ke kalender: ${error?.message || 'Unknown error'}`)
+  }
+
+  await updateProgramMilestone(milestone.id, { linkedEventId: data.id })
+  return data.id as string
+}
+
+export async function uploadMilestoneAttachment(
+  milestoneId: string,
+  file: File,
+  caption?: string
+): Promise<WorkProgramMilestoneFile> {
+  const actorId = await getCurrentUserId()
+  const fileObj = await uploadPrivateFile(file, 'documentation')
+
+  const { data, error } = await supabase
+    .from('work_program_milestone_files')
+    .insert({
+      milestone_id: milestoneId,
+      file_id: fileObj.id,
+      caption: caption?.trim() || null,
+      uploaded_by: actorId,
+    })
+    .select('*')
+    .single()
+
+  if (error || !data) {
+    throw new Error(`Gagal mengunggah dokumentasi milestone: ${error?.message || 'Unknown error'}`)
+  }
+
+  return { ...(data as WorkProgramMilestoneFile), file: fileObj }
+}
+
+export async function updateProgramManualProgress(
+  programId: string,
+  overridePercent: number | null,
+  reason: string
+): Promise<WorkProgram> {
+  const actorId = await getCurrentUserId()
+  const nowIso = new Date().toISOString()
+
+  const { data, error } = await supabase
+    .from('work_programs')
+    .update({
+      manual_progress_override: overridePercent,
+      manual_progress_reason: overridePercent !== null ? reason.trim() || null : null,
+      manual_progress_updated_by: overridePercent !== null ? actorId : null,
+      manual_progress_updated_at: overridePercent !== null ? nowIso : null,
+      updated_at: nowIso,
+    })
+    .eq('id', programId)
+    .select('*')
+    .single()
+
+  if (error || !data) {
+    throw new Error(`Gagal memperbarui koreksi progres: ${error?.message || 'Unknown error'}`)
+  }
+
+  return data as WorkProgram
 }

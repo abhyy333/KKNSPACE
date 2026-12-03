@@ -686,3 +686,26 @@ export async function updateOrganizationStructure(params: {
   }
 }
 
+
+
+// -------------------------------------------------------------
+// Public Hero Settings (via secure RPC)
+// -------------------------------------------------------------
+export interface PublicHeroSettings {
+  hero_eyebrow: string | null
+  hero_title: string | null
+  hero_description: string | null
+  hero_primary_cta_label: string | null
+  hero_secondary_cta_label: string | null
+  hero_show_secondary_cta: boolean
+  hero_show_logo: boolean
+  hero_is_published: boolean
+}
+
+export async function fetchPublicHeroSettings(): Promise<PublicHeroSettings | null> {
+  const { data, error } = await supabase.rpc('get_public_hero_settings')
+  if (error || !data) return null
+  const parsed = data as PublicHeroSettings
+  if (!parsed.hero_is_published) return null
+  return parsed
+}

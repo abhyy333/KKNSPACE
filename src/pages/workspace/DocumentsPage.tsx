@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ConfirmDialog, Modal } from '@/components/ui/dialog'
+import { DocumentPreviewModal, type PreviewableDocument } from '@/components/common/DocumentPreviewModal'
 import { useToast } from '@/components/ui/toast'
 import { useAuth } from '@/hooks/useAuth'
 import { fetchWorkspaceMembers } from '@/services/dashboardApi'
@@ -26,6 +27,7 @@ import {
   AlertCircle,
   Download,
   Edit3,
+  Eye,
   FileText,
   FolderOpen,
   Loader2,
@@ -59,6 +61,7 @@ export const DocumentsPage: React.FC = () => {
   const [modalOpen, setModalOpen] = useState(false)
   const [editingDoc, setEditingDoc] = useState<DocumentWithFile | null>(null)
   const [deletingDoc, setDeletingDoc] = useState<DocumentWithFile | null>(null)
+  const [previewDocId, setPreviewDocId] = useState<string | null>(null)
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
 
@@ -208,12 +211,22 @@ export const DocumentsPage: React.FC = () => {
   }
 
   const handleOpenFile = async (doc: DocumentWithFile, download: boolean) => {
+    if (!download) {
+      setPreviewDocId(doc.id)
+      return
+    }
     try {
-      const signed = await getPrivateFileSignedUrl(doc.file_id, download)
-      window.open(signed.signedUrl, '_blank', 'noopener,noreferrer')
+      const signed = await getPrivateFileSignedUrl(doc.file_id, true)
+      const anchor = document.createElement('a')
+      anchor.href = signed.signedUrl
+      anchor.download = doc.file?.original_name || doc.title || 'dokumen'
+      anchor.rel = 'noopener noreferrer'
+      document.body.appendChild(anchor)
+      anchor.click()
+      document.body.removeChild(anchor)
     } catch (err) {
       toast({
-        title: 'Gagal Membuka Berkas',
+        title: 'Gagal Mengunduh Berkas',
         description: err instanceof Error ? err.message : 'Terjadi kesalahan.',
         variant: 'error',
       })
@@ -229,6 +242,24 @@ export const DocumentsPage: React.FC = () => {
         .includes(q)
     )
   }, [docs, searchTerm])
+
+  const previewItems = useMemo<PreviewableDocument[]>(
+    () =>
+      filteredDocs.map((d) => ({
+        fileId: d.file_id,
+        title: d.title,
+        fileName: d.file?.original_name ?? null,
+        mimeType: d.file?.mime_type ?? null,
+        fileSize: d.file?.file_size ?? null,
+      })),
+    [filteredDocs]
+  )
+
+  const previewInitialIndex = useMemo(() => {
+    if (!previewDocId) return 0
+    const idx = filteredDocs.findIndex((d) => d.id === previewDocId)
+    return idx >= 0 ? idx : 0
+  }, [filteredDocs, previewDocId])
 
   return (
     <div className="space-y-6">
@@ -339,9 +370,13 @@ export const DocumentsPage: React.FC = () => {
                     </div>
                     <div className="space-y-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-sm font-semibold text-charcoal">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenFile(doc, false)}
+                          className="text-left text-sm font-semibold text-charcoal hover:text-sage-700 hover:underline transition-colors"
+                        >
                           {doc.title}
-                        </h3>
+                        </button>
                         <Badge variant={meta.variant} className="text-[10px]">
                           {meta.label}
                         </Badge>
@@ -364,7 +399,16 @@ export const DocumentsPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0 self-end sm:self-center">
+                    <Button
+                      size="sm"
+                      variant="default"
+                      onClick={() => handleOpenFile(doc, false)}
+                      className="h-8 px-2.5 text-xs gap-1"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      <span>Lihat Dokumen</span>
+                    </Button>
                     <Button
                       size="sm"
                       variant="outline"
@@ -531,6 +575,13 @@ export const DocumentsPage: React.FC = () => {
         cancelLabel="Batal"
         variant="destructive"
         isLoading={deleteMutation.isPending}
+      />
+
+      <DocumentPreviewModal
+        open={Boolean(previewDocId)}
+        onClose={() => setPreviewDocId(null)}
+        items={previewItems}
+        initialIndex={previewInitialIndex}
       />
     </div>
   )

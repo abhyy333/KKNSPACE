@@ -519,80 +519,45 @@ export const InventoryPage: React.FC = () => {
         </Card>
       </div>
 
-      {/* 3. Navigation Controls: Clean Dropdown for Mobile + Compact Pills for Desktop */}
-      <div className="space-y-3">
-        {/* Mobile Dropdown Selector */}
-        <div className="block sm:hidden">
-          <label className="text-[11px] font-semibold text-charcoal-muted block mb-1">
+      {/* 3. Navigation Controls: Unified Dropdown + Search Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-warm-200 pb-3">
+        <div className="w-full sm:w-72">
+          <label htmlFor="inventory-nav-select" className="sr-only">
             Navigasi Inventaris
           </label>
           <div className="relative">
             <select
+              id="inventory-nav-select"
               value={activeTab}
               onChange={(e) => setActiveTab(e.target.value as MainInventoryTab)}
-              className="w-full appearance-none text-xs font-semibold py-2.5 pl-3 pr-8 rounded-lg border border-warm-300 bg-white text-charcoal shadow-sm focus:border-sage-700 focus:ring-1 focus:ring-sage-700"
+              className="w-full appearance-none text-xs font-semibold py-2 pl-3 pr-8 rounded-lg border border-warm-300 bg-white text-charcoal shadow-xs focus:border-sage-700 focus:outline-none focus:ring-1 focus:ring-sage-700"
             >
-              <option value="all">Semua Barang Posko ({totalItemsCount})</option>
-              <option value="my_items">Barang Milik Saya ({myItemsCount})</option>
-              <option value="group">Aset Kelompok ({groupCount})</option>
-              <option value="personal">Semua Milik Pribadi ({personalCount})</option>
-              <option value="borrowed">Pinjaman &amp; Hibah ({borrowedCount})</option>
-              <option value="archived">Arsip Barang</option>
-              <option value="activity">Riwayat Aktivitas</option>
+              {tabOptions.map((tab) => (
+                <option key={tab.key} value={tab.key}>
+                  {tab.label}
+                  {tab.count !== undefined ? ` (${tab.count})` : ''}
+                </option>
+              ))}
             </select>
             <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 h-4 w-4 pointer-events-none text-charcoal-muted" />
           </div>
         </div>
 
-        {/* Desktop Segmented Tab Bar */}
-        <div className="hidden sm:flex items-center justify-between gap-3 border-b border-warm-200 pb-2">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {tabOptions.map((tab) => {
-              const isActive = activeTab === tab.key
-              let activeColor = 'bg-charcoal text-white'
-              if (tab.key === 'my_items') activeColor = 'bg-blue-700 text-white shadow-sm'
-              else if (tab.key === 'group') activeColor = 'bg-emerald-800 text-white shadow-sm'
-              else if (tab.key === 'personal') activeColor = 'bg-blue-800 text-white shadow-sm'
-              else if (tab.key === 'borrowed') activeColor = 'bg-amber-800 text-white shadow-sm'
-              else if (tab.key === 'archived') activeColor = 'bg-stone-800 text-white shadow-sm'
-              else if (tab.key === 'activity') activeColor = 'bg-sage-800 text-white shadow-sm'
-
-              return (
-                <button
-                  key={tab.key}
-                  onClick={() => setActiveTab(tab.key)}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-                    isActive ? activeColor : 'bg-warm-100 text-charcoal-muted hover:text-charcoal hover:bg-warm-200'
-                  }`}
-                >
-                  <span>{tab.label}</span>
-                  {tab.count !== undefined && (
-                    <span className={`ml-1.5 px-1.5 py-0.2 rounded-full text-[10px] ${
-                      isActive ? 'bg-white/20 text-white' : 'bg-warm-200 text-charcoal'
-                    }`}>
-                      {tab.count}
-                    </span>
-                  )}
-                </button>
-              )
-            })}
-          </div>
-
-          {/* Quick Filter & Search Bar */}
-          {(activeTab === 'all' ||
-            activeTab === 'my_items' ||
-            activeTab === 'group' ||
-            activeTab === 'personal' ||
-            activeTab === 'borrowed' ||
-            activeTab === 'archived') && (
-            <div className="flex items-center gap-2">
-              <div className="relative">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-charcoal-muted" />
-                <Input
-                  placeholder="Cari nama / kode / lokasi..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="pl-8 text-xs h-8 w-44 lg:w-56"
+        {/* Quick Filter & Search Bar */}
+        {(activeTab === 'all' ||
+          activeTab === 'my_items' ||
+          activeTab === 'group' ||
+          activeTab === 'personal' ||
+          activeTab === 'borrowed' ||
+          activeTab === 'archived') && (
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <div className="relative flex-1 sm:flex-initial">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-charcoal-muted" />
+              <Input
+                placeholder="Cari nama / kode / lokasi..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="pl-8 text-xs h-9 w-full sm:w-52"
                 />
               </div>
 
@@ -601,7 +566,7 @@ export const InventoryPage: React.FC = () => {
                   <select
                     value={selectedCategory}
                     onChange={(e) => setSelectedCategory(e.target.value)}
-                    className="text-xs h-8 px-2 rounded-md border border-warm-300 bg-white text-charcoal"
+                    className="text-xs h-9 px-2 rounded-md border border-warm-300 bg-white text-charcoal"
                   >
                     <option value="all">Semua Kategori</option>
                     {CATEGORY_OPTIONS.map((c) => (
@@ -612,7 +577,7 @@ export const InventoryPage: React.FC = () => {
                   <select
                     value={selectedLocation}
                     onChange={(e) => setSelectedLocation(e.target.value)}
-                    className="text-xs h-8 px-2 rounded-md border border-warm-300 bg-white text-charcoal"
+                    className="text-xs h-9 px-2 rounded-md border border-warm-300 bg-white text-charcoal"
                   >
                     <option value="all">Semua Lokasi</option>
                     {LOCATION_OPTIONS.map((l) => (
@@ -623,29 +588,6 @@ export const InventoryPage: React.FC = () => {
               )}
             </div>
           )}
-        </div>
-
-        {/* Mobile Search Box for filtered tabs */}
-        <div className="block sm:hidden">
-          {(activeTab === 'all' ||
-            activeTab === 'my_items' ||
-            activeTab === 'group' ||
-            activeTab === 'personal' ||
-            activeTab === 'borrowed' ||
-            activeTab === 'archived') && (
-            <div className="space-y-2 pt-1">
-              <div className="relative">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-charcoal-muted" />
-                <Input
-                  placeholder="Cari barang atau lokasi..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="pl-8 text-xs h-9 w-full"
-                />
-              </div>
-            </div>
-          )}
-        </div>
       </div>
 
       {/* 4. CONTENT SECTIONS */}

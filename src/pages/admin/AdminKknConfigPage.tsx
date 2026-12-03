@@ -70,6 +70,18 @@ export const AdminKknConfigPage: React.FC = () => {
         posko_description: settings.posko_description || '',
         organization_structure_url:
           settings.organization_structure_url || DEFAULT_ORGANIZATION_STRUCTURE_URL,
+        hero_eyebrow:
+          settings.hero_eyebrow || 'KKN PRINGGASELA SELATAN 2026–2027 · UNIVERSITAS MATARAM',
+        hero_title:
+          settings.hero_title || 'Transformasi Digital & Gotong Royong Desa Pringgasela Selatan',
+        hero_description:
+          settings.hero_description ||
+          'Portal transparansi pengabdian masyarakat mahasiswa Universitas Mataram. Dokumentasi terpadu program pemberdayaan UMKM tenun Sasak, geoportal desa, dan layanan publik.',
+        hero_primary_cta_label: settings.hero_primary_cta_label || 'Masuk Workspace',
+        hero_secondary_cta_label: settings.hero_secondary_cta_label || 'Lihat Tim KKN',
+        hero_show_secondary_cta: settings.hero_show_secondary_cta ?? true,
+        hero_show_logo: settings.hero_show_logo ?? true,
+        hero_is_published: settings.hero_is_published ?? true,
       })
     }
   }, [settings])
@@ -84,6 +96,7 @@ export const AdminKknConfigPage: React.FC = () => {
       })
       queryClient.setQueryData(['admin-group-settings'], updated)
       queryClient.invalidateQueries({ queryKey: ['workspace', 'group-settings'] })
+      queryClient.invalidateQueries({ queryKey: ['public', 'hero-settings'] })
     },
     onError: (err: any) => {
       toast({
@@ -119,6 +132,14 @@ export const AdminKknConfigPage: React.FC = () => {
       formData.period_start < formData.prep_date
     ) {
       errors.period_start = 'Tanggal mulai pelaksanaan tidak boleh lebih awal dari persiapan.'
+    }
+    const heroTitleLen = (formData.hero_title || '').trim().length
+    if (heroTitleLen > 0 && (heroTitleLen < 10 || heroTitleLen > 140)) {
+      errors.hero_title = 'Judul hero harus antara 10 sampai 140 karakter.'
+    }
+    const heroDescLen = (formData.hero_description || '').trim().length
+    if (heroDescLen > 0 && (heroDescLen < 20 || heroDescLen > 360)) {
+      errors.hero_description = 'Deskripsi hero harus antara 20 sampai 360 karakter.'
     }
 
     if (Object.keys(errors).length > 0) {
@@ -524,6 +545,161 @@ export const AdminKknConfigPage: React.FC = () => {
                   <p className="text-[11px] text-charcoal-muted leading-relaxed">
                     Bagan ini ditampilkan utuh dengan <code>object-fit: contain</code> tanpa dipotong. Pengunjung dapat mengeklik bagan untuk membuka tampilan besar (lightbox).
                   </p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* 7. Konten Hero Halaman Publik */}
+          <Card>
+            <CardHeader>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <CardTitle className="text-base font-serif">Konten Hero Halaman Publik</CardTitle>
+                  <CardDescription className="text-xs">
+                    Kelola judul, deskripsi, label kecil, dan tombol pada bagian utama halaman depan publik.
+                  </CardDescription>
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-charcoal cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formData.hero_is_published ?? true}
+                    onChange={(e) => handleChange('hero_is_published', e.target.checked)}
+                    className="rounded border-warm-400 text-sage-600"
+                  />
+                  <span>Publikasikan ke Halaman Depan</span>
+                </label>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="md:col-span-2 space-y-1">
+                  <label className="text-xs font-medium text-charcoal block">
+                    Label Kecil di Atas Judul (Eyebrow)
+                  </label>
+                  <Input
+                    value={formData.hero_eyebrow || ''}
+                    maxLength={100}
+                    onChange={(e) => handleChange('hero_eyebrow', e.target.value)}
+                    placeholder="KKN PRINGGASELA SELATAN 2026–2027 · UNIVERSITAS MATARAM"
+                    className="text-xs"
+                  />
+                </div>
+
+                <div className="md:col-span-2 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-medium text-charcoal">Judul Utama Hero</label>
+                    <span className="text-[10px] text-charcoal-muted">
+                      {(formData.hero_title || '').length}/140
+                    </span>
+                  </div>
+                  <Input
+                    value={formData.hero_title || ''}
+                    maxLength={140}
+                    onChange={(e) => handleChange('hero_title', e.target.value)}
+                    placeholder="Transformasi Digital & Gotong Royong Desa Pringgasela Selatan"
+                    className="text-xs"
+                  />
+                  {formErrors.hero_title && (
+                    <p className="text-[10px] text-red-600">{formErrors.hero_title}</p>
+                  )}
+                </div>
+
+                <div className="md:col-span-2 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-medium text-charcoal">Deskripsi Hero</label>
+                    <span className="text-[10px] text-charcoal-muted">
+                      {(formData.hero_description || '').length}/360
+                    </span>
+                  </div>
+                  <textarea
+                    rows={3}
+                    maxLength={360}
+                    value={formData.hero_description || ''}
+                    onChange={(e) => handleChange('hero_description', e.target.value)}
+                    className="w-full rounded-md border border-warm-300 bg-white p-2.5 text-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-sage-500"
+                  />
+                  {formErrors.hero_description && (
+                    <p className="text-[10px] text-red-600">{formErrors.hero_description}</p>
+                  )}
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-charcoal block">Teks Tombol Utama</label>
+                  <Input
+                    value={formData.hero_primary_cta_label || ''}
+                    maxLength={40}
+                    onChange={(e) => handleChange('hero_primary_cta_label', e.target.value)}
+                    placeholder="Masuk Workspace"
+                    className="text-xs"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-charcoal block">Teks Tombol Sekunder</label>
+                  <Input
+                    value={formData.hero_secondary_cta_label || ''}
+                    maxLength={40}
+                    onChange={(e) => handleChange('hero_secondary_cta_label', e.target.value)}
+                    placeholder="Lihat Tim KKN"
+                    className="text-xs"
+                  />
+                </div>
+
+                <div className="md:col-span-2 flex flex-wrap gap-4 pt-1">
+                  <label className="inline-flex items-center gap-2 text-xs text-charcoal cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formData.hero_show_secondary_cta ?? true}
+                      onChange={(e) => handleChange('hero_show_secondary_cta', e.target.checked)}
+                      className="rounded border-warm-400 text-sage-600"
+                    />
+                    <span>Tampilkan Tombol Sekunder</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 text-xs text-charcoal cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formData.hero_show_logo ?? true}
+                      onChange={(e) => handleChange('hero_show_logo', e.target.checked)}
+                      className="rounded border-warm-400 text-sage-600"
+                    />
+                    <span>Tampilkan Logo Besar di Samping Hero</span>
+                  </label>
+                </div>
+              </div>
+
+              {/* Live Preview Box */}
+              <div className="space-y-1.5 pt-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-charcoal-muted block">
+                  Pratinjau Langsung Hero Publik
+                </span>
+                <div className="rounded-xl bg-gradient-to-b from-[#23382B] to-[#1E3025] p-5 text-white flex items-center justify-between gap-4">
+                  <div className="space-y-2.5 max-w-xl">
+                    {formData.hero_eyebrow && (
+                      <p className="text-[10px] font-semibold tracking-wider text-sage-300 uppercase">
+                        {formData.hero_eyebrow}
+                      </p>
+                    )}
+                    <h4 className="text-lg sm:text-xl font-serif font-medium leading-snug">
+                      {formData.hero_title || 'Transformasi Digital & Gotong Royong Desa Pringgasela Selatan'}
+                    </h4>
+                    <p className="text-xs text-warm-200/90 leading-relaxed">
+                      {formData.hero_description || 'Portal transparansi pengabdian masyarakat...'}
+                    </p>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <span className="inline-flex items-center rounded-md bg-white px-3 py-1.5 text-[11px] font-medium text-charcoal">
+                        {formData.hero_primary_cta_label || 'Masuk Workspace'}
+                      </span>
+                      {(formData.hero_show_secondary_cta ?? true) && (
+                        <span className="inline-flex items-center rounded-md bg-white/10 border border-white/20 px-3 py-1.5 text-[11px] font-medium text-white">
+                          {formData.hero_secondary_cta_label || 'Lihat Tim KKN'}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  {(formData.hero_show_logo ?? true) && (
+                    <BrandLogo size="custom" variant="dark" className="hidden sm:block h-20 w-20 shrink-0" />
+                  )}
                 </div>
               </div>
             </CardContent>

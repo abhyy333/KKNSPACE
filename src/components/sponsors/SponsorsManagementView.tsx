@@ -1,16 +1,20 @@
 import React, { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  archiveSponsor,
   fetchSponsors,
   fetchSponsorOverviewStats,
+  inspectSponsorDependencies,
   submitSponsorForPublication,
   updateSponsor,
   updateSponsorsOrder,
   deleteSponsor,
+  type SponsorDependencyInfo,
   type SponsorFilterParams,
 } from '@/services/sponsorsApi'
 import { useAuth } from '@/hooks/useAuth'
 import { useToast } from '@/components/ui/toast'
+import { Modal } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -46,6 +50,7 @@ import {
   XCircle,
   Calendar,
   AlertTriangle,
+  Archive,
   RotateCcw,
   Trash2,
   ArrowUpDown,
@@ -107,6 +112,10 @@ export const SponsorsManagementView: React.FC<SponsorsManagementViewProps> = ({ 
   const [reviewModalOpen, setReviewModalOpen] = useState(false)
   const [reviewSponsor, setReviewSponsor] = useState<Sponsor | null>(null)
   const [reviewMode, setReviewMode] = useState<'approve' | 'reject' | 'withdraw'>('approve')
+
+  const [deleteTargetSponsor, setDeleteTargetSponsor] = useState<Sponsor | null>(null)
+  const [deleteDeps, setDeleteDeps] = useState<SponsorDependencyInfo | null>(null)
+  const [deleteLoading, setDeleteLoading] = useState(false)
 
   // Reorder state
   const [isReordering, setIsReordering] = useState(false)
@@ -211,16 +220,50 @@ export const SponsorsManagementView: React.FC<SponsorsManagementViewProps> = ({ 
   }
 
   const handleDelete = async (sponsor: Sponsor) => {
-    if (!window.confirm(`Hapus permanen data sponsor "${sponsor.name}"? Tindakan ini tidak dapat dibatalkan.`)) {
-      return
-    }
+    setDeleteTargetSponsor(sponsor)
+    setDeleteDeps(null)
     try {
-      await deleteSponsor(sponsor.id)
+      const deps = await inspectSponsorDependencies(sponsor.id)
+      setDeleteDeps(deps)
+    } catch {
+      setDeleteDeps({ agreementsCount: 0, proposalsCount: 0, communicationsCount: 0 })
+    }
+  }
+
+  const executeSponsorArchive = async () => {
+    if (!deleteTargetSponsor) return
+    setDeleteLoading(true)
+    try {
+      await archiveSponsor(deleteTargetSponsor.id, true)
       toast({
-        title: 'Sponsor Dihapus',
-        description: `Data sponsor "${sponsor.name}" berhasil dihapus.`,
+        title: 'Sponsor Diarsipkan',
+        description: `"${deleteTargetSponsor.name}" diarsipkan dengan histori kesepakatan dan komunikasi tetap terjaga.`,
+        variant: 'success',
+      })
+      setDeleteTargetSponsor(null)
+      refreshAll()
+    } catch (err: unknown) {
+      toast({
+        title: 'Gagal Mengarsipkan',
+        description: err instanceof Error ? err.message : 'Terjadi kesalahan.',
+        variant: 'error',
+      })
+    } finally {
+      setDeleteLoading(false)
+    }
+  }
+
+  const executeSponsorHardDelete = async () => {
+    if (!deleteTargetSponsor) return
+    setDeleteLoading(true)
+    try {
+      await deleteSponsor(deleteTargetSponsor.id)
+      toast({
+        title: 'Sponsor Dihapus Permanen',
+        description: `Data sponsor "${deleteTargetSponsor.name}" telah dihapus. Transaksi keuangan & dokumen tetap aman.`,
         variant: 'info',
       })
+      setDeleteTargetSponsor(null)
       refreshAll()
     } catch (err: unknown) {
       toast({
@@ -228,6 +271,8 @@ export const SponsorsManagementView: React.FC<SponsorsManagementViewProps> = ({ 
         description: err instanceof Error ? err.message : 'Terjadi kesalahan.',
         variant: 'error',
       })
+    } finally {
+      setDeleteLoading(false)
     }
   }
 
@@ -304,139 +349,162 @@ export const SponsorsManagementView: React.FC<SponsorsManagementViewProps> = ({ 
         )}
       </div>
 
-      {/* Tabs Navigation */}
-      <div className="flex items-center gap-2 border-b border-warm-300 overflow-x-auto pb-px">
-        <button
-          type="button"
-          onClick={() => setActiveTab('overview')}
-          className={`flex items-center gap-2 py-2.5 px-3.5 text-xs font-semibold border-b-2 transition-all shrink-0 ${
-            activeTab === 'overview'
-              ? 'border-forest text-forest bg-warm-100/50 rounded-t-lg'
-              : 'border-transparent text-charcoal-muted hover:text-charcoal'
-          }`}
-        >
-          <Building2 className="h-3.5 w-3.5" />
-          <span>Ringkasan</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('pipeline')}
-          className={`flex items-center gap-2 py-2.5 px-3.5 text-xs font-semibold border-b-2 transition-all shrink-0 ${
-            activeTab === 'pipeline'
-              ? 'border-forest text-forest bg-warm-100/50 rounded-t-lg'
-              : 'border-transparent text-charcoal-muted hover:text-charcoal'
-          }`}
-        >
-          <Clock className="h-3.5 w-3.5" />
-          <span>Calon Sponsor</span>
-          {stats?.totalPipelineProspects ? (
-            <span className="rounded-full bg-forest/10 text-forest text-[10px] font-mono px-1.5 py-0.2">
-              {stats.totalPipelineProspects}
-            </span>
-          ) : null}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('directory')}
-          className={`flex items-center gap-2 py-2.5 px-3.5 text-xs font-semibold border-b-2 transition-all shrink-0 ${
-            activeTab === 'directory'
-              ? 'border-forest text-forest bg-warm-100/50 rounded-t-lg'
-              : 'border-transparent text-charcoal-muted hover:text-charcoal'
-          }`}
-        >
-          <Building2 className="h-3.5 w-3.5" />
-          <span>Direktori Sponsor</span>
-          {stats?.totalActiveSponsors ? (
-            <span className="rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-mono px-1.5 py-0.2">
-              {stats.totalActiveSponsors}
-            </span>
-          ) : null}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('agreements')}
-          className={`flex items-center gap-2 py-2.5 px-3.5 text-xs font-semibold border-b-2 transition-all shrink-0 ${
-            activeTab === 'agreements'
-              ? 'border-forest text-forest bg-warm-100/50 rounded-t-lg'
-              : 'border-transparent text-charcoal-muted hover:text-charcoal'
-          }`}
-        >
-          <Handshake className="h-3.5 w-3.5" />
-          <span>Kesepakatan &amp; Benefit</span>
-          {stats?.totalAgreementsCount ? (
-            <span className="rounded-full bg-cyan-100 text-cyan-800 text-[10px] font-mono px-1.5 py-0.2">
-              {stats.totalAgreementsCount}
-            </span>
-          ) : null}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('proposals')}
-          className={`flex items-center gap-2 py-2.5 px-3.5 text-xs font-semibold border-b-2 transition-all shrink-0 ${
-            activeTab === 'proposals'
-              ? 'border-forest text-forest bg-warm-100/50 rounded-t-lg'
-              : 'border-transparent text-charcoal-muted hover:text-charcoal'
-          }`}
-        >
-          <Edit2 className="h-3.5 w-3.5" />
-          <span>Penyusun Proposal</span>
-          {stats?.totalProposalsCount ? (
-            <span className="rounded-full bg-warm-200 text-charcoal text-[10px] font-mono px-1.5 py-0.2">
-              {stats.totalProposalsCount}
-            </span>
-          ) : null}
-        </button>
-
-        {canApprovePublication && (
+      {/* Simplified 4-Tab Navigation + Progressive Disclosure Sub-Switchers */}
+      <div className="space-y-3">
+        <div className="flex items-center gap-2 border-b border-warm-300 overflow-x-auto pb-px">
           <button
             type="button"
-            onClick={() => setActiveTab('packages')}
+            onClick={() => setActiveTab('overview')}
             className={`flex items-center gap-2 py-2.5 px-3.5 text-xs font-semibold border-b-2 transition-all shrink-0 ${
-              activeTab === 'packages'
+              activeTab === 'overview'
                 ? 'border-forest text-forest bg-warm-100/50 rounded-t-lg'
                 : 'border-transparent text-charcoal-muted hover:text-charcoal'
             }`}
           >
-            <ShieldCheck className="h-3.5 w-3.5" />
-            <span>Paket Kemitraan</span>
+            <Building2 className="h-3.5 w-3.5" />
+            <span>Ringkasan</span>
           </button>
-        )}
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('publication_requests')}
-          className={`flex items-center gap-2 py-2.5 px-3.5 text-xs font-semibold border-b-2 transition-all shrink-0 ${
-            activeTab === 'publication_requests'
-              ? 'border-forest text-forest bg-warm-100/50 rounded-t-lg'
-              : 'border-transparent text-charcoal-muted hover:text-charcoal'
-          }`}
-        >
-          <Send className="h-3.5 w-3.5" />
-          <span>Pengajuan Publikasi</span>
-          {stats?.pendingPublicationRequests ? (
-            <span className="rounded-full bg-amber-500 text-white text-[10px] font-bold px-1.5 py-0.2 animate-pulse">
-              {stats.pendingPublicationRequests}
-            </span>
-          ) : null}
-        </button>
-
-        {(canApprovePublication || isKetuaOrSekretaris) && (
           <button
             type="button"
-            onClick={() => setActiveTab('contact_settings')}
+            onClick={() => setActiveTab(activeTab === 'directory' ? 'directory' : 'pipeline')}
             className={`flex items-center gap-2 py-2.5 px-3.5 text-xs font-semibold border-b-2 transition-all shrink-0 ${
+              activeTab === 'pipeline' || activeTab === 'directory'
+                ? 'border-forest text-forest bg-warm-100/50 rounded-t-lg'
+                : 'border-transparent text-charcoal-muted hover:text-charcoal'
+            }`}
+          >
+            <Handshake className="h-3.5 w-3.5" />
+            <span>Daftar Sponsor</span>
+            {(stats?.totalPipelineProspects || 0) + (stats?.totalActiveSponsors || 0) > 0 && (
+              <span className="rounded-full bg-forest/10 text-forest text-[10px] font-mono px-1.5 py-0.2">
+                {(stats?.totalPipelineProspects || 0) + (stats?.totalActiveSponsors || 0)}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab(activeTab === 'proposals' ? 'proposals' : 'agreements')}
+            className={`flex items-center gap-2 py-2.5 px-3.5 text-xs font-semibold border-b-2 transition-all shrink-0 ${
+              activeTab === 'agreements' || activeTab === 'proposals'
+                ? 'border-forest text-forest bg-warm-100/50 rounded-t-lg'
+                : 'border-transparent text-charcoal-muted hover:text-charcoal'
+            }`}
+          >
+            <Edit2 className="h-3.5 w-3.5" />
+            <span>Kesepakatan &amp; Proposal</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setActiveTab(
+                activeTab === 'packages' || activeTab === 'contact_settings'
+                  ? activeTab
+                  : 'publication_requests'
+              )
+            }
+            className={`flex items-center gap-2 py-2.5 px-3.5 text-xs font-semibold border-b-2 transition-all shrink-0 ${
+              activeTab === 'publication_requests' ||
+              activeTab === 'packages' ||
               activeTab === 'contact_settings'
                 ? 'border-forest text-forest bg-warm-100/50 rounded-t-lg'
                 : 'border-transparent text-charcoal-muted hover:text-charcoal'
             }`}
           >
             <Settings className="h-3.5 w-3.5" />
-            <span>Pengaturan Kemitraan</span>
+            <span>Publikasi &amp; Pengaturan</span>
+            {stats?.pendingPublicationRequests ? (
+              <span className="rounded-full bg-amber-500 text-white text-[10px] font-bold px-1.5 py-0.2">
+                {stats.pendingPublicationRequests}
+              </span>
+            ) : null}
           </button>
+        </div>
+
+        {(activeTab === 'pipeline' || activeTab === 'directory') && (
+          <div className="inline-flex rounded-lg border border-warm-300 bg-warm-50 p-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab('pipeline')}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                activeTab === 'pipeline' ? 'bg-white text-forest shadow-2xs font-semibold' : 'text-charcoal-muted hover:text-charcoal'
+              }`}
+            >
+              Calon Sponsor ({stats?.totalPipelineProspects ?? 0})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('directory')}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                activeTab === 'directory' ? 'bg-white text-forest shadow-2xs font-semibold' : 'text-charcoal-muted hover:text-charcoal'
+              }`}
+            >
+              Sponsor Resmi ({stats?.totalActiveSponsors ?? 0})
+            </button>
+          </div>
+        )}
+
+        {(activeTab === 'agreements' || activeTab === 'proposals') && (
+          <div className="inline-flex rounded-lg border border-warm-300 bg-warm-50 p-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab('agreements')}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                activeTab === 'agreements' ? 'bg-white text-forest shadow-2xs font-semibold' : 'text-charcoal-muted hover:text-charcoal'
+              }`}
+            >
+              Kesepakatan &amp; Benefit ({stats?.totalAgreementsCount ?? 0})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('proposals')}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                activeTab === 'proposals' ? 'bg-white text-forest shadow-2xs font-semibold' : 'text-charcoal-muted hover:text-charcoal'
+              }`}
+            >
+              Penyusun Proposal ({stats?.totalProposalsCount ?? 0})
+            </button>
+          </div>
+        )}
+
+        {(activeTab === 'publication_requests' ||
+          activeTab === 'packages' ||
+          activeTab === 'contact_settings') && (
+          <div className="inline-flex flex-wrap rounded-lg border border-warm-300 bg-warm-50 p-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab('publication_requests')}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                activeTab === 'publication_requests' ? 'bg-white text-forest shadow-2xs font-semibold' : 'text-charcoal-muted hover:text-charcoal'
+              }`}
+            >
+              Antrean Publikasi ({stats?.pendingPublicationRequests ?? 0})
+            </button>
+            {canApprovePublication && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('packages')}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                  activeTab === 'packages' ? 'bg-white text-forest shadow-2xs font-semibold' : 'text-charcoal-muted hover:text-charcoal'
+                }`}
+              >
+                Paket Kemitraan
+              </button>
+            )}
+            {(canApprovePublication || isKetuaOrSekretaris) && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('contact_settings')}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                  activeTab === 'contact_settings' ? 'bg-white text-forest shadow-2xs font-semibold' : 'text-charcoal-muted hover:text-charcoal'
+                }`}
+              >
+                Kontak Kemitraan
+              </button>
+            )}
+          </div>
         )}
       </div>
 
@@ -850,12 +918,12 @@ export const SponsorsManagementView: React.FC<SponsorsManagementViewProps> = ({ 
                                 </Button>
                               )}
 
-                              {isSuperAdmin && (
+                              {isKetuaOrSekretaris && (
                                 <Button
                                   size="sm"
                                   variant="outline"
                                   onClick={() => handleDelete(sponsor)}
-                                  title="Hapus"
+                                  title="Hapus atau Arsipkan Sponsor"
                                   className="h-8 px-2 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 border-rose-200"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
@@ -1060,15 +1128,26 @@ export const SponsorsManagementView: React.FC<SponsorsManagementViewProps> = ({ 
                         </Button>
 
                         {isKetuaOrSekretaris && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleEdit(sponsor)}
-                            title="Edit Profil & Logo"
-                            className="h-8 px-2 text-xs"
-                          >
-                            <Edit2 className="h-3.5 w-3.5" />
-                          </Button>
+                          <>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleEdit(sponsor)}
+                              title="Edit Profil & Logo"
+                              className="h-8 px-2 text-xs"
+                            >
+                              <Edit2 className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleDelete(sponsor)}
+                              title="Hapus atau Arsipkan Sponsor"
+                              className="h-8 px-2 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 border-rose-200"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </>
                         )}
                       </div>
 
@@ -1283,6 +1362,95 @@ export const SponsorsManagementView: React.FC<SponsorsManagementViewProps> = ({ 
         sponsor={reviewSponsor}
         mode={reviewMode}
       />
+
+      {/* Safe Delete / Archive Sponsor Modal */}
+      <Modal
+        open={Boolean(deleteTargetSponsor)}
+        onClose={() => !deleteLoading && setDeleteTargetSponsor(null)}
+        title={
+          deleteTargetSponsor?.partnership_status === 'dikonfirmasi' ||
+          deleteTargetSponsor?.partnership_status === 'selesai' ||
+          deleteTargetSponsor?.publication_status === 'published'
+            ? `Hapus atau Arsipkan Sponsor Resmi: ${deleteTargetSponsor?.name ?? ''}`
+            : `Hapus Calon Sponsor: ${deleteTargetSponsor?.name ?? ''}`
+        }
+        maxWidthClass="max-w-lg"
+      >
+        {deleteTargetSponsor && (
+          <div className="space-y-4 text-xs">
+            <p className="text-charcoal leading-relaxed">
+              Anda akan menghapus{' '}
+              <strong>{deleteTargetSponsor.name}</strong> (
+              {SPONSOR_PARTNERSHIP_STATUS_LABELS[deleteTargetSponsor.partnership_status]}).
+              Transaksi keuangan dan dokumen arsip tidak akan terpengaruh.
+            </p>
+
+            {deleteDeps &&
+              (deleteDeps.agreementsCount > 0 ||
+                deleteDeps.proposalsCount > 0 ||
+                deleteDeps.communicationsCount > 0 ||
+                deleteTargetSponsor.publication_status === 'published') && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-1.5 text-amber-900">
+                  <div className="flex items-center gap-1.5 font-semibold">
+                    <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0" />
+                    <span>Sponsor ini memiliki data/histori aktif:</span>
+                  </div>
+                  <ul className="list-disc pl-5 space-y-0.5 text-[11px]">
+                    {deleteTargetSponsor.publication_status === 'published' && (
+                      <li>Sedang dipublikasikan di halaman publik</li>
+                    )}
+                    {deleteDeps.agreementsCount > 0 && (
+                      <li>{deleteDeps.agreementsCount} kesepakatan &amp; pemenuhan benefit</li>
+                    )}
+                    {deleteDeps.proposalsCount > 0 && (
+                      <li>{deleteDeps.proposalsCount} proposal kemitraan</li>
+                    )}
+                    {deleteDeps.communicationsCount > 0 && (
+                      <li>{deleteDeps.communicationsCount} catatan histori komunikasi</li>
+                    )}
+                  </ul>
+                  <p className="text-[11px] pt-1">
+                    Disarankan menggunakan <strong>Arsipkan</strong> agar histori kerja sama tetap tersimpan aman.
+                  </p>
+                </div>
+              )}
+
+            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-warm-200">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setDeleteTargetSponsor(null)}
+                disabled={deleteLoading}
+              >
+                Batal
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={executeSponsorArchive}
+                disabled={deleteLoading}
+                className="gap-1.5 border-amber-300 text-amber-800 hover:bg-amber-50"
+              >
+                <Archive className="h-3.5 w-3.5" />
+                <span>Arsipkan (Jaga Histori)</span>
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                onClick={executeSponsorHardDelete}
+                disabled={deleteLoading}
+                className="gap-1.5"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Hapus Permanen</span>
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   )
 }

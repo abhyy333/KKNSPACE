@@ -19,6 +19,7 @@ import {
   Wrench,
   Milestone,
   Handshake,
+  Contact,
 } from 'lucide-react'
 
 export interface NavItem {
@@ -52,6 +53,7 @@ export const WORKSPACE_NAV: NavSection[] = [
       { title: "Survei Desa", href: "/workspace/surveys", icon: ClipboardList },
       { title: "Jadwal Piket Posko", href: "/workspace/duty", icon: Clock },
       { title: "Sponsor & Mitra", href: "/workspace/sponsors", icon: Handshake },
+      { title: "Direktori Kontak", href: "/workspace/contacts", icon: Contact },
     ],
   },
   {

@@ -4,7 +4,16 @@ import { Link } from 'react-router-dom'
 import { supabase } from '@/lib/supabase'
 import { fetchGroupSettings } from '@/services/dashboardApi'
 import { fetchTeamDirectory } from '@/services/membersApi'
-import { fetchProgramsBundle } from '@/services/programsApi'
+import {
+  computeProgramProgress,
+  fetchAllProgramMilestones,
+  fetchProgramsBundle,
+} from '@/services/programsApi'
+import {
+  computeKknDayNumber,
+  fetchOfficialKknDateRange,
+  getLocalDateKey,
+} from '@/services/dailyDocumentationApi'
 import { fetchFinanceLedgerData } from '@/services/financeApi'
 import { fetchInventoryItems } from '@/services/inventoryApi'
 import { fetchSurveyResponses } from '@/services/surveysApi'
@@ -35,10 +44,20 @@ export const FinalReportPage: React.FC = () => {
     queryFn: fetchTeamDirectory,
   })
 
-  // 3. Work programs & tasks
+  // 3. Work programs, milestones & tasks
   const { data: programsBundle, isLoading: loadingPrograms } = useQuery({
     queryKey: ['programs-bundle'],
     queryFn: fetchProgramsBundle,
+  })
+
+  const { data: allMilestones = [] } = useQuery({
+    queryKey: ['workspace', 'program-milestones'],
+    queryFn: () => fetchAllProgramMilestones(),
+  })
+
+  const { data: dateConfig } = useQuery({
+    queryKey: ['workspace', 'kkn-date-range'],
+    queryFn: fetchOfficialKknDateRange,
   })
 
   // 4. Finance Ledger
@@ -59,21 +78,22 @@ export const FinalReportPage: React.FC = () => {
     queryFn: () => fetchSurveyResponses({}),
   })
 
-  // 7. Activity Documentations
+  // 7. Activity Documentations (actual chronological records)
   const { data: documentations = [], isLoading: loadingDocs } = useQuery({
     queryKey: ['activity-docs-report'],
     queryFn: async () => {
       const { data } = await supabase
         .from('activity_documentations')
-        .select('id, title, activity_date, location_name, description')
-        .order('activity_date', { ascending: false })
-        .limit(6)
+        .select('id, title, activity_date, location_name, description, results, work_program_id')
+        .order('activity_date', { ascending: true })
       return (data || []).map((d) => ({
         id: d.id,
         title: d.title,
         event_date: d.activity_date,
         location: d.location_name,
         description: d.description,
+        results: d.results,
+        work_program_id: d.work_program_id,
       }))
     },
   })
@@ -94,6 +114,23 @@ export const FinalReportPage: React.FC = () => {
 
   const programs = programsBundle?.programs ?? []
   const completedPrograms = useMemo(() => programs.filter((p) => p.status === 'completed'), [programs])
+
+  const todayDateKey = useMemo(() => getLocalDateKey('Asia/Makassar'), [])
+
+  const programExpenseMap = useMemo(() => {
+    const map = new Map<string, number>()
+    const txs = (financeLedger?.transactions ?? []).filter((t) => !t.is_archived)
+    const reversedIds = new Set(
+      txs.map((t) => t.reversal_of_transaction_id).filter((id): id is string => Boolean(id))
+    )
+    for (const tx of txs) {
+      if (reversedIds.has(tx.id) || tx.reversal_of_transaction_id) continue
+      if (tx.program_id && tx.type === 'expense') {
+        map.set(tx.program_id, (map.get(tx.program_id) ?? 0) + (Number(tx.amount) || 0))
+      }
+    }
+    return map
+  }, [financeLedger?.transactions])
 
   const financeSummary = useMemo(() => {
     return computeFinanceSummaryAndRecap(
@@ -272,29 +309,51 @@ export const FinalReportPage: React.FC = () => {
               <p className="text-xs text-charcoal-muted italic">Belum ada program kerja tercatat.</p>
             ) : (
               <div className="space-y-3">
-                {programs.map((p, idx) => (
-                  <div key={p.id} className="p-4 rounded-lg border border-warm-200 bg-white space-y-2 text-xs">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="font-semibold text-charcoal text-sm">
-                          {idx + 1}. {p.title}
-                        </span>
-                        <p className="text-charcoal-muted text-[11px] mt-0.5">
-                          Status Publikasi: <strong className="text-charcoal">{p.publication_status === 'published' ? 'Terpublikasi di Portal Publik' : 'Internal Posko'}</strong>
-                        </p>
+                {programs.map((p, idx) => {
+                  const pMilestones = allMilestones.filter((m) => m.program_id === p.id)
+                  const pProgress = computeProgramProgress(p, pMilestones, todayDateKey)
+                  const pRealized = programExpenseMap.get(p.id) ?? 0
+                  const pPlanned = Number(p.planned_budget ?? 0)
+                  const pDocsCount = documentations.filter((d) => d.work_program_id === p.id).length
+
+                  return (
+                    <div key={p.id} className="p-4 rounded-lg border border-warm-200 bg-white space-y-2 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <span className="font-semibold text-charcoal text-sm">
+                            {idx + 1}. {p.title}
+                          </span>
+                          <p className="text-charcoal-muted text-[11px] mt-0.5">
+                            Progres Aktual: <strong className="text-sage-800">{pProgress.effectivePercent}%</strong>{' '}
+                            ({pProgress.completedCount}/{pProgress.totalMilestones} milestone selesai) ·{' '}
+                            Dokumentasi Terkait: <strong className="text-charcoal">{pDocsCount}</strong>
+                          </p>
+                        </div>
+                        <Badge
+                          variant={p.status === 'completed' ? 'success' : p.status === 'ongoing' ? 'secondary' : 'warning'}
+                        >
+                          {p.status === 'completed' ? 'Selesai' : p.status === 'ongoing' ? 'Berjalan' : 'Rencana'}
+                        </Badge>
                       </div>
-                      <Badge
-                        variant={p.status === 'completed' ? 'success' : p.status === 'ongoing' ? 'secondary' : 'warning'}
-                      >
-                        {p.status === 'completed' ? 'Selesai' : p.status === 'ongoing' ? 'Berjalan' : 'Rencana'}
-                      </Badge>
+                      {p.description && <p className="text-charcoal-muted leading-relaxed">{p.description}</p>}
+                      {p.success_indicators && (
+                        <p className="text-[11px] text-charcoal">
+                          <strong>Indikator Keberhasilan:</strong> {p.success_indicators}
+                        </p>
+                      )}
+                      {p.actual_result && (
+                        <p className="text-[11px] text-emerald-800">
+                          <strong>Hasil Aktual:</strong> {p.actual_result}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-4 pt-1 text-[11px] text-charcoal-muted border-t border-warm-100">
+                        <span>Jadwal: {p.start_date || '-'} s.d. {p.end_date || '-'}</span>
+                        <span>Anggaran Rencana: {formatRupiah(pPlanned)}</span>
+                        <span>Realisasi Biaya: {formatRupiah(pRealized)}</span>
+                      </div>
                     </div>
-                    {p.description && <p className="text-charcoal-muted leading-relaxed">{p.description}</p>}
-                    <div className="flex flex-wrap items-center gap-4 pt-1 text-[11px] text-charcoal-muted border-t border-warm-100">
-                      <span>Jadwal Pelaksanaan: {p.start_date || '-'} s.d. {p.end_date || '-'}</span>
-                    </div>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             )}
           </div>
@@ -384,7 +443,20 @@ export const FinalReportPage: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {documentations.map((doc) => (
                 <div key={doc.id} className="p-3 rounded-lg border border-warm-200 bg-warm-50/50 space-y-1 text-xs">
-                  <p className="font-semibold text-charcoal line-clamp-1">{doc.title}</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-semibold text-charcoal line-clamp-1">{doc.title}</p>
+                    {(() => {
+                      const dayNum = computeKknDayNumber(
+                        doc.event_date,
+                        dateConfig?.startDate ?? settings?.period_start ?? null
+                      )
+                      return dayNum !== null ? (
+                        <Badge variant="outline" className="text-[10px] shrink-0">
+                          Hari {dayNum}
+                        </Badge>
+                      ) : null
+                    })()}
+                  </div>
                   <p className="text-[10px] text-charcoal-muted">
                     {doc.event_date ? new Date(doc.event_date).toLocaleDateString('id-ID') : '-'} · {doc.location || 'Desa Pringgasela Selatan'}
                   </p>

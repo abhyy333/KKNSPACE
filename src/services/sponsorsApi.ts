@@ -276,11 +276,46 @@ export async function updateSponsorsOrder(
   )
 }
 
+export interface SponsorDependencyInfo {
+  agreementsCount: number
+  proposalsCount: number
+  communicationsCount: number
+}
+
+export async function inspectSponsorDependencies(
+  sponsorId: string
+): Promise<SponsorDependencyInfo> {
+  const [agreementsRes, proposalsRes, commsRes] = await Promise.all([
+    supabase
+      .from('sponsor_agreements')
+      .select('id', { count: 'exact', head: true })
+      .eq('sponsor_id', sponsorId),
+    supabase
+      .from('sponsor_proposals')
+      .select('id', { count: 'exact', head: true })
+      .eq('sponsor_id', sponsorId),
+    supabase
+      .from('sponsor_communications')
+      .select('id', { count: 'exact', head: true })
+      .eq('sponsor_id', sponsorId),
+  ])
+
+  return {
+    agreementsCount: agreementsRes.count ?? 0,
+    proposalsCount: proposalsRes.count ?? 0,
+    communicationsCount: commsRes.count ?? 0,
+  }
+}
+
 export async function archiveSponsor(id: string, is_archived = true): Promise<void> {
-  const { error } = await supabase
-    .from('sponsors')
-    .update({ is_archived, updated_at: new Date().toISOString() })
-    .eq('id', id)
+  const payload: Record<string, unknown> = {
+    is_archived,
+    updated_at: new Date().toISOString(),
+  }
+  if (is_archived) {
+    payload.publication_status = 'withdrawn'
+  }
+  const { error } = await supabase.from('sponsors').update(payload).eq('id', id)
 
   if (error) {
     throw new Error(`Gagal mengubah status arsip: ${error.message}`)
@@ -288,6 +323,12 @@ export async function archiveSponsor(id: string, is_archived = true): Promise<vo
 }
 
 export async function deleteSponsor(id: string): Promise<void> {
+  await supabase
+    .from('stakeholder_contacts')
+    .update({ sponsor_id: null })
+    .eq('sponsor_id', id)
+    .then(() => undefined, () => undefined)
+
   const { error } = await supabase.from('sponsors').delete().eq('id', id)
   if (error) {
     throw new Error(`Gagal menghapus sponsor: ${error.message}`)

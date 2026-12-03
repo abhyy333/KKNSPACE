@@ -77,6 +77,14 @@ export interface GroupSettings {
   organization_structure_file_id?: string | null
   structure_photo_url?: string | null
   structure_photo_file_id?: string | null
+  hero_eyebrow?: string | null
+  hero_title?: string | null
+  hero_description?: string | null
+  hero_primary_cta_label?: string | null
+  hero_secondary_cta_label?: string | null
+  hero_show_secondary_cta?: boolean
+  hero_show_logo?: boolean
+  hero_is_published?: boolean
 }
 
 export type WorkProgramStatus = 'planned' | 'ongoing' | 'completed' | 'cancelled'
@@ -96,6 +104,49 @@ export interface WorkProgram {
   created_by: string
   created_at: string
   updated_at: string
+  background?: string | null
+  objectives?: string | null
+  target_beneficiaries?: string | null
+  category?: string | null
+  location?: string | null
+  planned_budget?: number | string | null
+  success_indicators?: string | null
+  target_output?: string | null
+  actual_result?: string | null
+  manual_progress_override?: number | null
+  manual_progress_reason?: string | null
+  manual_progress_updated_by?: string | null
+  manual_progress_updated_at?: string | null
+}
+
+export type MilestoneStatus = 'not_started' | 'in_progress' | 'completed' | 'delayed'
+
+export interface WorkProgramMilestone {
+  id: string
+  program_id: string
+  title: string
+  description: string | null
+  due_date: string | null
+  pic_user_id: string | null
+  status: MilestoneStatus
+  weight: number
+  evaluation_notes: string | null
+  sort_order: number
+  linked_task_id: string | null
+  linked_event_id: string | null
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface WorkProgramMilestoneFile {
+  id: string
+  milestone_id: string
+  file_id: string
+  caption: string | null
+  uploaded_by: string | null
+  created_at: string
+  file?: FileObject | null
 }
 
 export interface TaskItem {
@@ -793,7 +844,9 @@ export interface ActivityDocumentationPhoto {
   photographer: string | null
   sort_order: number
   is_cover: boolean
+  media_type?: 'image' | 'video'
   created_at: string
+  file?: FileObject | null
 }
 
 export interface ActivityDocumentation {
@@ -817,6 +870,10 @@ export interface ActivityDocumentation {
   publication_status: PublicationStatus
   published_at: string | null
   sort_order: number
+  work_program_id?: string | null
+  pic_user_id?: string | null
+  involved_member_ids?: string[]
+  activity_type?: string | null
   created_by: string | null
   created_at: string
   updated_at: string
@@ -924,3 +981,74 @@ export interface KknTimelineStage {
 
 
 
+
+
+// -------------------------------------------------------------
+// Internal Stakeholder & Contact Directory Types
+// -------------------------------------------------------------
+export type StakeholderEntityType = 'individual' | 'organization'
+
+export interface StakeholderCategory {
+  id: string
+  slug: string
+  name: string
+  description: string | null
+  sort_order: number
+  is_system: boolean
+  created_by: string | null
+  created_at: string
+}
+
+export interface StakeholderContact {
+  id: string
+  entity_type: StakeholderEntityType
+  full_name: string
+  job_title: string | null
+  organization: string | null
+  category_id: string | null
+  category: string
+  phone: string | null
+  phone_normalized: string | null
+  whatsapp_number: string | null
+  whatsapp_normalized: string | null
+  email: string | null
+  email_normalized: string | null
+  address: string | null
+  maps_url: string | null
+  photo_file_id: string | null
+  notes: string | null
+  is_important: boolean
+  contact_source: string
+  sponsor_id: string | null
+  created_by: string | null
+  updated_by: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface StakeholderContactPic {
+  id: string
+  contact_id: string
+  user_id: string
+  role_label: string
+  responsibility_notes: string | null
+  assigned_by: string | null
+  created_at: string
+}
+
+export interface StakeholderContactNote {
+  id: string
+  contact_id: string
+  note_date: string
+  content: string
+  created_by: string | null
+  created_at: string
+}
+
+export interface StakeholderContactProgram {
+  contact_id: string
+  program_id: string
+  role_in_program: string | null
+  created_by: string | null
+  created_at: string
+}

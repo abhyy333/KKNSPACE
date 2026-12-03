@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -16,7 +16,7 @@ import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { BrandLogo } from '@/components/brand/BrandLogo'
 import { PublicDocPhoto } from '@/components/public/PublicDocPhoto'
-import { fetchHomePublicOverview } from '@/services/publicApi'
+import { fetchHomePublicOverview, fetchPublicHeroSettings } from '@/services/publicApi'
 import {
   formatPublicDate,
   formatPublicDateRange,
@@ -32,6 +32,8 @@ import { useTranslation, useLocale } from '@/i18n'
 import { SeoHead } from '@/components/seo/SeoHead'
 import { SEO_DICTIONARY, generateVillagePlaceSchema } from '@/config/seo'
 import { AnimatedHeading } from '@/components/motion/AnimatedHeading'
+import { ScrollReveal } from '@/components/motion/ScrollReveal'
+import { ensureGsapRegistered, getViewportMotionProfile, gsap } from '@/lib/motion'
 
 export const HomePage: React.FC = () => {
   const { t } = useTranslation()
@@ -51,6 +53,124 @@ export const HomePage: React.FC = () => {
     retry: 2,
   })
 
+  const heroRef = useRef<HTMLDivElement | null>(null)
+
+  const { data: heroSettings } = useQuery({
+    queryKey: ['public', 'hero-settings'],
+    queryFn: fetchPublicHeroSettings,
+    staleTime: 60_000,
+    retry: 1,
+  })
+
+  const heroEyebrow =
+    heroSettings?.hero_eyebrow?.trim() ||
+    'KKN PRINGGASELA SELATAN 2026–2027 · UNIVERSITAS MATARAM'
+  const heroTitle = heroSettings?.hero_title?.trim() || t('publicHome.heroTitle')
+  const heroDescription =
+    heroSettings?.hero_description?.trim() || t('publicHome.heroSubtitle')
+  const heroPrimaryCta =
+    heroSettings?.hero_primary_cta_label?.trim() || t('nav.workspace')
+  const heroSecondaryCta =
+    heroSettings?.hero_secondary_cta_label?.trim() || t('publicHome.meetTeam')
+  const showSecondaryCta = heroSettings?.hero_show_secondary_cta ?? true
+  const showHeroLogo = heroSettings?.hero_show_logo ?? true
+
+  useEffect(() => {
+    const el = heroRef.current
+    if (!el) return
+    const profile = getViewportMotionProfile()
+    if (profile === 'reduced') return
+
+    ensureGsapRegistered()
+    const isDesktop = profile === 'desktop'
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        el,
+        { opacity: 0, y: isDesktop ? 18 : 10 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: isDesktop ? 1.0 : 0.65,
+          ease: 'power3.out',
+          clearProps: 'transform,opacity',
+        }
+      )
+
+      const eyebrowEl = el.querySelector('[data-hero-eyebrow]')
+      const descEl = el.querySelector('[data-hero-desc]')
+      const ctaEls = el.querySelectorAll('[data-hero-cta]')
+      const logoEl = el.querySelector('[data-hero-logo]')
+      const bgPatternEl = el.querySelector('[data-hero-pattern]')
+
+      if (eyebrowEl) {
+        gsap.fromTo(
+          eyebrowEl,
+          { opacity: 0, y: 12 },
+          { opacity: 1, y: 0, duration: 0.7, delay: 0.08, ease: 'power3.out', clearProps: 'transform,opacity' }
+        )
+      }
+      if (descEl) {
+        gsap.fromTo(
+          descEl,
+          { opacity: 0, y: 16 },
+          {
+            opacity: 1,
+            y: 0,
+            duration: isDesktop ? 0.85 : 0.55,
+            delay: isDesktop ? 0.45 : 0.25,
+            ease: 'power3.out',
+            clearProps: 'transform,opacity',
+          }
+        )
+      }
+      if (ctaEls.length > 0) {
+        gsap.fromTo(
+          ctaEls,
+          { opacity: 0, y: 14 },
+          {
+            opacity: 1,
+            y: 0,
+            duration: isDesktop ? 0.7 : 0.45,
+            delay: isDesktop ? 0.68 : 0.35,
+            stagger: isDesktop ? 0.14 : 0.08,
+            ease: 'power3.out',
+            clearProps: 'transform,opacity',
+          }
+        )
+      }
+      if (logoEl) {
+        gsap.fromTo(
+          logoEl,
+          { opacity: 0, scale: 0.92 },
+          {
+            opacity: 1,
+            scale: 1,
+            duration: isDesktop ? 1.1 : 0.65,
+            delay: 0.32,
+            ease: 'power3.out',
+            clearProps: 'transform,opacity',
+          }
+        )
+      }
+      if (bgPatternEl && isDesktop) {
+        gsap.to(bgPatternEl, {
+          y: 36,
+          ease: 'none',
+          scrollTrigger: {
+            trigger: el,
+            start: 'top top',
+            end: 'bottom top',
+            scrub: true,
+          },
+        })
+      }
+    }, el)
+
+    return () => {
+      ctx.revert()
+    }
+  }, [])
+
   const programsCount = overview?.programsCount ?? 0
   const announcementsCount = overview?.announcementsCount ?? 0
   const mediaCount = overview?.mediaCount ?? 0
@@ -66,8 +186,12 @@ export const HomePage: React.FC = () => {
       />
       {/* Hero Section */}
       <section className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 lg:px-8">
-        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-b from-[#23382B] to-[#1E3025] px-6 py-12 text-white shadow-lg sm:px-12 sm:py-16 md:px-16">
+        <div
+          ref={heroRef}
+          className="relative overflow-hidden rounded-2xl bg-gradient-to-b from-[#23382B] to-[#1E3025] px-6 py-12 text-white shadow-lg sm:px-12 sm:py-16 md:px-16"
+        >
           <div
+            data-hero-pattern
             className="absolute inset-0 opacity-10 pointer-events-none"
             style={{
               backgroundImage: `radial-gradient(circle at 2px 2px, white 1px, transparent 0)`,
@@ -77,45 +201,54 @@ export const HomePage: React.FC = () => {
 
           <div className="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-8">
             <div className="max-w-2xl space-y-6">
-              <div className="flex items-center gap-2 text-[11px] font-semibold tracking-wider text-sage-300 uppercase">
+              <div
+                data-hero-eyebrow
+                className="flex items-center gap-2 text-[11px] font-semibold tracking-wider text-sage-300 uppercase"
+              >
                 <BrandLogo size="xs" variant="dark" className="h-5 w-5 lg:hidden" />
-                <span>KKN PRINGGASELA SELATAN 2026–2027 · UNIVERSITAS MATARAM</span>
+                <span>{heroEyebrow}</span>
               </div>
 
               <AnimatedHeading
                 as="h1"
                 immediate
-                text={t('publicHome.heroTitle')}
+                delay={0.18}
+                text={heroTitle}
                 className="text-3xl font-serif font-medium tracking-tight sm:text-4xl lg:text-5xl leading-tight"
               />
 
-              <p className="text-sm sm:text-base text-warm-200/90 leading-relaxed font-sans max-w-2xl">
-                {t('publicHome.heroSubtitle')}
+              <p
+                data-hero-desc
+                className="text-sm sm:text-base text-warm-200/90 leading-relaxed font-sans max-w-2xl"
+              >
+                {heroDescription}
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-2">
-                <Link to="/workspace">
+                <Link to="/workspace" data-hero-cta>
                   <Button
                     size="default"
                     className="bg-white text-charcoal hover:bg-warm-100 font-medium text-xs sm:text-sm gap-2 h-10 px-5 rounded-lg shadow-sm"
                   >
                     <ArrowRight className="h-4 w-4 text-sage-700" />
-                    <span>{t('nav.workspace')}</span>
+                    <span>{heroPrimaryCta}</span>
                   </Button>
                 </Link>
 
-                <Link to="/tim">
-                  <Button
-                    variant="subtle"
-                    size="default"
-                    className="text-xs sm:text-sm gap-2 h-10 px-4 rounded-lg bg-white/10 hover:bg-white/20 text-white border-white/20"
-                  >
-                    <Users className="h-4 w-4" />
-                    <span>{t('publicHome.meetTeam')}</span>
-                  </Button>
-                </Link>
+                {showSecondaryCta && (
+                  <Link to="/tim" data-hero-cta>
+                    <Button
+                      variant="subtle"
+                      size="default"
+                      className="text-xs sm:text-sm gap-2 h-10 px-4 rounded-lg bg-white/10 hover:bg-white/20 text-white border-white/20"
+                    >
+                      <Users className="h-4 w-4" />
+                      <span>{heroSecondaryCta}</span>
+                    </Button>
+                  </Link>
+                )}
 
-                <Link to="/dokumentasi">
+                <Link to="/dokumentasi" data-hero-cta>
                   <Button
                     variant="subtle"
                     size="default"
@@ -128,19 +261,24 @@ export const HomePage: React.FC = () => {
               </div>
             </div>
 
-            <div className="hidden lg:flex shrink-0 items-center justify-center p-2">
-              <BrandLogo
-                size="custom"
-                variant="dark"
-                className="h-48 w-48 xl:h-56 xl:w-56 drop-shadow-2xl hover:scale-105 transition-transform duration-300"
-              />
-            </div>
+            {showHeroLogo && (
+              <div data-hero-logo className="hidden lg:flex shrink-0 items-center justify-center p-2">
+                <BrandLogo
+                  size="custom"
+                  variant="dark"
+                  className="h-48 w-48 xl:h-56 xl:w-56 drop-shadow-2xl hover:scale-105 transition-transform duration-300"
+                />
+              </div>
+            )}
           </div>
         </div>
 
         {/* 4 Summary Stat Cards */}
-        <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Card className="border-warm-300 bg-white shadow-subtle">
+        <ScrollReveal
+          staggerSelector="[data-reveal-card]"
+          className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+        >
+          <Card data-reveal-card className="border-warm-300 bg-white shadow-subtle">
             <CardContent className="p-5">
               <span className="text-[11px] font-medium text-charcoal-muted uppercase tracking-wider block">
                 {t('publicHome.statsDays')}
@@ -152,7 +290,7 @@ export const HomePage: React.FC = () => {
             </CardContent>
           </Card>
 
-          <Link to="/program-kerja" className="block group">
+          <Link to="/program-kerja" data-reveal-card className="block group">
             <Card className="border-warm-300 bg-white shadow-subtle group-hover:border-sage-400 transition-colors">
               <CardContent className="p-5">
                 <span className="text-[11px] font-medium text-charcoal-muted uppercase tracking-wider block">
@@ -169,7 +307,7 @@ export const HomePage: React.FC = () => {
             </Card>
           </Link>
 
-          <Link to="/dokumentasi" className="block group">
+          <Link to="/dokumentasi" data-reveal-card className="block group">
             <Card className="border-warm-300 bg-white shadow-subtle group-hover:border-sage-400 transition-colors">
               <CardContent className="p-5">
                 <span className="text-[11px] font-medium text-charcoal-muted uppercase tracking-wider block">
@@ -186,7 +324,7 @@ export const HomePage: React.FC = () => {
             </Card>
           </Link>
 
-          <a href="#pengumuman" className="block group">
+          <a href="#pengumuman" data-reveal-card className="block group">
             <Card className="border-warm-300 bg-white shadow-subtle group-hover:border-sage-400 transition-colors">
               <CardContent className="p-5">
                 <span className="text-[11px] font-medium text-charcoal-muted uppercase tracking-wider block">
@@ -202,7 +340,7 @@ export const HomePage: React.FC = () => {
               </CardContent>
             </Card>
           </a>
-        </div>
+        </ScrollReveal>
       </section>
 
       {/* Pengumuman Terbaru Section */}
@@ -233,9 +371,9 @@ export const HomePage: React.FC = () => {
             isRetrying={isFetching}
           />
         ) : overview && overview.announcements.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <ScrollReveal staggerSelector="[data-reveal-card]" className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {overview.announcements.map((item) => (
-              <Card key={item.id} className="border-warm-300 bg-white hover:shadow-card transition-shadow">
+              <Card data-reveal-card key={item.id} className="border-warm-300 bg-white hover:shadow-card transition-shadow">
                 <CardContent className="p-6 space-y-3">
                   <div className="flex items-center justify-between gap-2 text-[11px] text-charcoal-muted">
                     <span className="inline-flex items-center gap-1 text-sage-700 font-medium">
@@ -253,7 +391,7 @@ export const HomePage: React.FC = () => {
                 </CardContent>
               </Card>
             ))}
-          </div>
+          </ScrollReveal>
         ) : (
           <PublicEmptyState
             icon={<Megaphone className="h-5 w-5" />}
@@ -294,11 +432,11 @@ export const HomePage: React.FC = () => {
             isRetrying={isFetching}
           />
         ) : overview && overview.programs.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <ScrollReveal staggerSelector="[data-reveal-card]" className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {overview.programs.map((program) => {
               const statusMeta = PUBLIC_PROGRAM_STATUS_META[program.status]
               return (
-                <Card key={program.id} className="border-warm-300 bg-white hover:shadow-card transition-shadow">
+                <Card data-reveal-card key={program.id} className="border-warm-300 bg-white hover:shadow-card transition-shadow">
                   <CardContent className="p-6 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
@@ -316,7 +454,7 @@ export const HomePage: React.FC = () => {
                 </Card>
               )
             })}
-          </div>
+          </ScrollReveal>
         ) : (
           <PublicEmptyState
             icon={<Award className="h-5 w-5" />}
@@ -358,9 +496,10 @@ export const HomePage: React.FC = () => {
             isRetrying={isFetching}
           />
         ) : overview && overview.media.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <ScrollReveal staggerSelector="[data-reveal-card]" className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {overview.media.map((media) => (
               <Card
+                data-reveal-card
                 key={media.id}
                 className="group border border-warm-300 bg-white overflow-hidden hover:border-sage-400 hover:shadow-card transition-all flex flex-col"
               >
@@ -417,7 +556,7 @@ export const HomePage: React.FC = () => {
                 </Link>
               </Card>
             ))}
-          </div>
+          </ScrollReveal>
         ) : (
           <PublicEmptyState
             icon={<ImageIcon className="h-5 w-5" />}
@@ -428,60 +567,64 @@ export const HomePage: React.FC = () => {
       </section>
 
       {/* Info Dusun & Desa */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="rounded-xl border border-warm-300 bg-white p-6 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-6">
-          <div className="space-y-2">
-            <div className="flex items-center gap-1.5 text-xs text-sage-700 font-semibold uppercase tracking-wider">
-              <MapPin className="h-3.5 w-3.5" />
-              <span>Wilayah Pengabdian</span>
+      <ScrollReveal>
+        <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="rounded-xl border border-warm-300 bg-white p-6 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-6">
+            <div className="space-y-2">
+              <div className="flex items-center gap-1.5 text-xs text-sage-700 font-semibold uppercase tracking-wider">
+                <MapPin className="h-3.5 w-3.5" />
+                <span>Wilayah Pengabdian</span>
+              </div>
+              <h3 className="text-lg font-serif font-semibold text-charcoal">
+                Menjangkau 7 Dusun di Desa Pringgasela Selatan
+              </h3>
+              <p className="text-xs text-charcoal-muted max-w-xl leading-relaxed">
+                Tim KKN hadir dan berbaur secara langsung dengan warga di seluruh dusun binaan
+                untuk memastikan keberlanjutan program dan dampak nyata bagi masyarakat.
+              </p>
             </div>
-            <h3 className="text-lg font-serif font-semibold text-charcoal">
-              Menjangkau 7 Dusun di Desa Pringgasela Selatan
-            </h3>
-            <p className="text-xs text-charcoal-muted max-w-xl leading-relaxed">
-              Tim KKN hadir dan berbaur secara langsung dengan warga di seluruh dusun binaan
-              untuk memastikan keberlanjutan program dan dampak nyata bagi masyarakat.
-            </p>
+            <Link to="/profil-desa">
+              <Button variant="outline" className="text-xs shrink-0">
+                Lihat Profil Desa Selengkapnya
+              </Button>
+            </Link>
           </div>
-          <Link to="/profil-desa">
-            <Button variant="outline" className="text-xs shrink-0">
-              Lihat Profil Desa Selengkapnya
-            </Button>
-          </Link>
-        </div>
-      </section>
+        </section>
+      </ScrollReveal>
 
       {/* Platform Digital & Authorship Showcase */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="rounded-2xl border border-warm-300 bg-gradient-to-r from-warm-50 via-white to-sage-50/50 p-6 sm:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-          <div className="space-y-2 max-w-2xl">
-            <div className="flex items-center gap-2 text-xs text-sage-700 font-semibold uppercase tracking-wider">
-              <BrandLogo size="xs" className="h-4 w-4" />
-              <span>Platform Kolaborasi Digital</span>
+      <ScrollReveal>
+        <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="rounded-2xl border border-warm-300 bg-gradient-to-r from-warm-50 via-white to-sage-50/50 p-6 sm:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+            <div className="space-y-2 max-w-2xl">
+              <div className="flex items-center gap-2 text-xs text-sage-700 font-semibold uppercase tracking-wider">
+                <BrandLogo size="xs" className="h-4 w-4" />
+                <span>Platform Kolaborasi Digital</span>
+              </div>
+              <h3 className="text-xl font-serif font-semibold text-charcoal">
+                Didukung Platform KKN SPACE
+              </h3>
+              <p className="text-xs sm:text-sm text-charcoal-muted leading-relaxed">
+                Platform tata kelola dan transparansi kegiatan KKN Universitas Mataram di Desa Pringgasela Selatan.
+                Dikembangkan oleh <strong>Abdul Habir Al Majdi</strong> (Teknik Elektro UNRAM) untuk
+                mendukung manajemen program kerja, logbook digital, transparansi keuangan, dan geoportal 7 dusun.
+              </p>
             </div>
-            <h3 className="text-xl font-serif font-semibold text-charcoal">
-              Didukung Platform KKN SPACE
-            </h3>
-            <p className="text-xs sm:text-sm text-charcoal-muted leading-relaxed">
-              Platform tata kelola dan transparansi kegiatan KKN Universitas Mataram di Desa Pringgasela Selatan.
-              Dikembangkan oleh <strong>Abdul Habir Al Majdi</strong> (Teknik Elektro UNRAM) untuk
-              mendukung manajemen program kerja, logbook digital, transparansi keuangan, dan geoportal 7 dusun.
-            </p>
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
+              <Link to="/projects/kkn-space">
+                <Button variant="default" className="bg-sage-700 hover:bg-sage-800 text-xs">
+                  Tentang KKN SPACE
+                </Button>
+              </Link>
+              <Link to="/developer/abdul-habir-al-majdi">
+                <Button variant="outline" className="text-xs">
+                  Profil Developer
+                </Button>
+              </Link>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
-            <Link to="/projects/kkn-space">
-              <Button variant="default" className="bg-sage-700 hover:bg-sage-800 text-xs">
-                Tentang KKN SPACE
-              </Button>
-            </Link>
-            <Link to="/developer/abdul-habir-al-majdi">
-              <Button variant="outline" className="text-xs">
-                Profil Developer
-              </Button>
-            </Link>
-          </div>
-        </div>
-      </section>
+        </section>
+      </ScrollReveal>
 
       {/* Our Sponsors & Partners Section */}
       <HomeSponsorsSection />

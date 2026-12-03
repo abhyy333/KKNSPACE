@@ -6,6 +6,7 @@ interface AnimatedHeadingProps {
   text: string
   className?: string
   immediate?: boolean
+  delay?: number
 }
 
 export const AnimatedHeading: React.FC<AnimatedHeadingProps> = ({
@@ -13,6 +14,7 @@ export const AnimatedHeading: React.FC<AnimatedHeadingProps> = ({
   text,
   className,
   immediate = false,
+  delay = 0,
 }) => {
   const containerRef = useRef<HTMLHeadingElement | null>(null)
   const words = useMemo(() => text.trim().split(/\s+/).filter(Boolean), [text])
@@ -29,9 +31,9 @@ export const AnimatedHeading: React.FC<AnimatedHeadingProps> = ({
     const wordNodes = el.querySelectorAll<HTMLElement>('[data-kkn-word]')
     if (wordNodes.length === 0) return
 
-    const duration = profile === 'desktop' ? 0.45 : profile === 'tablet' ? 0.35 : 0.24
-    const stagger = profile === 'desktop' ? 0.032 : profile === 'tablet' ? 0.02 : 0.012
-    const offsetY = profile === 'desktop' ? 10 : profile === 'tablet' ? 8 : 5
+    const duration = profile === 'desktop' ? 0.78 : profile === 'tablet' ? 0.58 : 0.42
+    const stagger = profile === 'desktop' ? 0.048 : profile === 'tablet' ? 0.032 : 0.02
+    const offsetY = profile === 'desktop' ? 16 : profile === 'tablet' ? 12 : 8
 
     const ctx = gsap.context(() => {
       gsap.fromTo(
@@ -41,15 +43,16 @@ export const AnimatedHeading: React.FC<AnimatedHeadingProps> = ({
           opacity: 1,
           y: 0,
           duration,
+          delay,
           stagger,
-          ease: 'power2.out',
+          ease: 'power3.out',
           clearProps: 'transform,opacity',
           ...(immediate
             ? {}
             : {
                 scrollTrigger: {
                   trigger: el,
-                  start: 'top 92%',
+                  start: 'top 88%',
                   once: true,
                 },
               }),
@@ -60,7 +63,7 @@ export const AnimatedHeading: React.FC<AnimatedHeadingProps> = ({
     return () => {
       ctx.revert()
     }
-  }, [words, immediate])
+  }, [words, immediate, delay])
 
   const Tag = as
 

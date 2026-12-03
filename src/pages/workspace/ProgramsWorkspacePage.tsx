@@ -2,19 +2,26 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ConfirmDialog, Modal } from '@/components/ui/dialog'
+import { ProgramDetailModal } from '@/components/programs/ProgramDetailModal'
 import { useToast } from '@/components/ui/toast'
 import { useAuth } from '@/hooks/useAuth'
+import { supabase } from '@/lib/supabase'
+import { formatRupiah } from '@/lib/finance'
 import { fetchWorkspaceMembers } from '@/services/dashboardApi'
+import { fetchFinanceLedgerData } from '@/services/financeApi'
+import { getLocalDateKey } from '@/services/dailyDocumentationApi'
 import {
+  computeProgramProgress,
   createWorkProgram,
   deleteWorkProgram,
+  fetchAllProgramMilestones,
   fetchProgramsBundle,
   saveProgramAssignments,
   updateWorkProgram,
@@ -22,24 +29,31 @@ import {
   type WorkProgramFormInput,
 } from '@/services/programsApi'
 import type {
+  CalendarEvent,
   ProgramAssignmentType,
   WorkProgram,
+  WorkProgramMilestone,
   WorkspaceMemberSummary,
 } from '@/types/database'
 import {
   AlertCircle,
+  AlertTriangle,
   Award,
+  BarChart3,
   Calendar,
   CheckCircle2,
   Edit3,
+  Eye,
   Globe,
   Loader2,
   Plus,
   RefreshCw,
+  Search,
   Trash2,
   UserPlus,
   Users,
   Download,
+  Wallet,
 } from 'lucide-react'
 
 const PROGRAM_STATUS_META: Record<
@@ -80,7 +94,16 @@ export const ProgramsWorkspacePage: React.FC = () => {
     membership?.role === 'ketua' ||
     membership?.role === 'sekretaris'
 
+  const [searchParams, setSearchParams] = useSearchParams()
   const [statusFilter, setStatusFilter] = useState<'all' | WorkProgram['status']>('all')
+  const [searchTerm, setSearchTerm] = useState('')
+  const [picFilter, setPicFilter] = useState('')
+  const [categoryFilter, setCategoryFilter] = useState('')
+  const [dateFromFilter, setDateFromFilter] = useState('')
+  const [dateToFilter, setDateToFilter] = useState('')
+  const [detailProgramId, setDetailProgramId] = useState<string | null>(
+    searchParams.get('programId')
+  )
   const [modalOpen, setModalOpen] = useState(false)
   const [editingProgram, setEditingProgram] = useState<WorkProgram | null>(null)
   const [deletingProgram, setDeletingProgram] = useState<WorkProgram | null>(null)
@@ -89,6 +112,13 @@ export const ProgramsWorkspacePage: React.FC = () => {
     Record<string, ProgramAssignmentType>
   >({})
   const [formError, setFormError] = useState<string | null>(null)
+
+  const todayDateKey = useMemo(() => getLocalDateKey('Asia/Makassar'), [])
+
+  useEffect(() => {
+    const paramId = searchParams.get('programId')
+    if (paramId) setDetailProgramId(paramId)
+  }, [searchParams])
 
   const {
     data: bundle,
@@ -107,6 +137,30 @@ export const ProgramsWorkspacePage: React.FC = () => {
     queryKey: ['workspace', 'members'],
     queryFn: fetchWorkspaceMembers,
     staleTime: 60_000,
+  })
+
+  const { data: allMilestones = [] } = useQuery({
+    queryKey: ['workspace', 'program-milestones'],
+    queryFn: () => fetchAllProgramMilestones(),
+    staleTime: 30_000,
+  })
+
+  const { data: financeLedger } = useQuery({
+    queryKey: ['workspace', 'finance-ledger'],
+    queryFn: fetchFinanceLedgerData,
+    staleTime: 30_000,
+  })
+
+  const { data: calendarEvents = [] } = useQuery({
+    queryKey: ['workspace', 'calendar-events'],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('calendar_events')
+        .select('id, title, description, start_at, end_at, created_by, related_program_id, execution_status')
+        .not('related_program_id', 'is', null)
+      return (data ?? []) as CalendarEvent[]
+    },
+    staleTime: 30_000,
   })
 
   const memberMap = useMemo(() => {
@@ -166,6 +220,15 @@ export const ProgramsWorkspacePage: React.FC = () => {
     defaultValues: {
       title: '',
       description: '',
+      background: '',
+      objectives: '',
+      targetBeneficiaries: '',
+      category: '',
+      location: '',
+      plannedBudget: 0,
+      successIndicators: '',
+      targetOutput: '',
+      actualResult: '',
       status: 'planned',
       publicationStatus: 'draft',
       startDate: '',
@@ -179,6 +242,15 @@ export const ProgramsWorkspacePage: React.FC = () => {
       reset({
         title: editingProgram.title,
         description: editingProgram.description ?? '',
+        background: editingProgram.background ?? '',
+        objectives: editingProgram.objectives ?? '',
+        targetBeneficiaries: editingProgram.target_beneficiaries ?? '',
+        category: editingProgram.category ?? '',
+        location: editingProgram.location ?? '',
+        plannedBudget: Number(editingProgram.planned_budget ?? 0),
+        successIndicators: editingProgram.success_indicators ?? '',
+        targetOutput: editingProgram.target_output ?? '',
+        actualResult: editingProgram.actual_result ?? '',
         status: editingProgram.status,
         publicationStatus: editingProgram.publication_status,
         startDate: editingProgram.start_date ?? '',
@@ -188,6 +260,15 @@ export const ProgramsWorkspacePage: React.FC = () => {
       reset({
         title: '',
         description: '',
+        background: '',
+        objectives: '',
+        targetBeneficiaries: '',
+        category: '',
+        location: '',
+        plannedBudget: 0,
+        successIndicators: '',
+        targetOutput: '',
+        actualResult: '',
         status: 'planned',
         publicationStatus: 'draft',
         startDate: '',
@@ -334,11 +415,109 @@ export const ProgramsWorkspacePage: React.FC = () => {
     })
   }
 
+  const milestonesByProgram = useMemo(() => {
+    const map = new Map<string, WorkProgramMilestone[]>()
+    for (const m of allMilestones) {
+      const list = map.get(m.program_id) ?? []
+      list.push(m)
+      map.set(m.program_id, list)
+    }
+    return map
+  }, [allMilestones])
+
+  const financeByProgram = useMemo(() => {
+    const map = new Map<string, number>()
+    let unallocatedExpenseTotal = 0
+    let unallocatedCount = 0
+    const txs = (financeLedger?.transactions ?? []).filter((t) => !t.is_archived)
+    const reversedIds = new Set(
+      txs.map((t) => t.reversal_of_transaction_id).filter((id): id is string => Boolean(id))
+    )
+    for (const tx of txs) {
+      if (reversedIds.has(tx.id) || tx.reversal_of_transaction_id) continue
+      const amt = Number(tx.amount) || 0
+      if (!tx.program_id) {
+        unallocatedCount += 1
+        if (tx.type === 'expense') unallocatedExpenseTotal += amt
+        continue
+      }
+      if (tx.type === 'expense') {
+        map.set(tx.program_id, (map.get(tx.program_id) ?? 0) + amt)
+      }
+    }
+    return { map, unallocatedExpenseTotal, unallocatedCount }
+  }, [financeLedger?.transactions])
+
+  const monitoringStats = useMemo(() => {
+    const list = bundle?.programs ?? []
+    let planned = 0
+    let ongoing = 0
+    let completed = 0
+    let overdue = 0
+    let progressSum = 0
+    let totalPlannedBudget = 0
+    let totalRealizedBudget = 0
+
+    for (const p of list) {
+      if (p.status === 'planned') planned += 1
+      else if (p.status === 'ongoing') ongoing += 1
+      else if (p.status === 'completed') completed += 1
+
+      const mList = milestonesByProgram.get(p.id) ?? []
+      const metrics = computeProgramProgress(p, mList, todayDateKey)
+      if (metrics.isOverdue || metrics.delayedCount > 0) overdue += 1
+      progressSum += metrics.effectivePercent
+      totalPlannedBudget += Number(p.planned_budget ?? 0)
+      totalRealizedBudget += financeByProgram.map.get(p.id) ?? 0
+    }
+
+    return {
+      total: list.length,
+      planned,
+      ongoing,
+      completed,
+      overdue,
+      avgProgress: list.length > 0 ? Math.round(progressSum / list.length) : 0,
+      totalPlannedBudget,
+      totalRealizedBudget,
+    }
+  }, [bundle?.programs, milestonesByProgram, financeByProgram.map, todayDateKey])
+
+  const availableCategories = useMemo(() => {
+    const cats = new Set<string>()
+    for (const p of bundle?.programs ?? []) {
+      if (p.category?.trim()) cats.add(p.category.trim())
+    }
+    return Array.from(cats).sort()
+  }, [bundle?.programs])
+
   const filteredPrograms = useMemo(() => {
     const list = bundle?.programs ?? []
-    if (statusFilter === 'all') return list
-    return list.filter((p) => p.status === statusFilter)
-  }, [bundle?.programs, statusFilter])
+    const q = searchTerm.trim().toLowerCase()
+    return list.filter((p) => {
+      if (statusFilter !== 'all' && p.status !== statusFilter) return false
+      if (q && !`${p.title} ${p.description ?? ''} ${p.category ?? ''} ${p.location ?? ''}`.toLowerCase().includes(q)) {
+        return false
+      }
+      if (categoryFilter && (p.category ?? '') !== categoryFilter) return false
+      if (picFilter) {
+        const assigned = assignmentsByProgram.get(p.id) ?? []
+        if (!assigned.some((a) => a.userId === picFilter)) return false
+      }
+      if (dateFromFilter && p.end_date && p.end_date < dateFromFilter) return false
+      if (dateToFilter && p.start_date && p.start_date > dateToFilter) return false
+      return true
+    })
+  }, [
+    bundle?.programs,
+    statusFilter,
+    searchTerm,
+    categoryFilter,
+    picFilter,
+    dateFromFilter,
+    dateToFilter,
+    assignmentsByProgram,
+  ])
 
   const handleExportCSV = () => {
     const list = bundle?.programs ?? []
@@ -449,39 +628,151 @@ export const ProgramsWorkspacePage: React.FC = () => {
         </div>
       </div>
 
+      {/* Monitoring Dashboard Summary */}
+      {!isLoading && !isError && (
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
+            <Card className="bg-white">
+              <CardContent className="p-3">
+                <p className="text-[10px] text-charcoal-muted uppercase tracking-wide">Total</p>
+                <p className="text-lg font-semibold text-charcoal mt-0.5">{monitoringStats.total}</p>
+              </CardContent>
+            </Card>
+            <Card className="bg-white">
+              <CardContent className="p-3">
+                <p className="text-[10px] text-charcoal-muted uppercase tracking-wide">Belum Mulai</p>
+                <p className="text-lg font-semibold text-amber-700 mt-0.5">{monitoringStats.planned}</p>
+              </CardContent>
+            </Card>
+            <Card className="bg-white">
+              <CardContent className="p-3">
+                <p className="text-[10px] text-charcoal-muted uppercase tracking-wide">Berjalan</p>
+                <p className="text-lg font-semibold text-charcoal mt-0.5">{monitoringStats.ongoing}</p>
+              </CardContent>
+            </Card>
+            <Card className="bg-white">
+              <CardContent className="p-3">
+                <p className="text-[10px] text-charcoal-muted uppercase tracking-wide">Selesai</p>
+                <p className="text-lg font-semibold text-emerald-700 mt-0.5">{monitoringStats.completed}</p>
+              </CardContent>
+            </Card>
+            <Card className="bg-white">
+              <CardContent className="p-3">
+                <p className="text-[10px] text-charcoal-muted uppercase tracking-wide">Terlambat</p>
+                <p className="text-lg font-semibold text-red-600 mt-0.5">{monitoringStats.overdue}</p>
+              </CardContent>
+            </Card>
+            <Card className="bg-white">
+              <CardContent className="p-3">
+                <p className="text-[10px] text-charcoal-muted uppercase tracking-wide">Rata Progres</p>
+                <p className="text-lg font-semibold text-sage-700 mt-0.5">{monitoringStats.avgProgress}%</p>
+              </CardContent>
+            </Card>
+            <Card className="bg-white col-span-2 sm:col-span-2 lg:col-span-1">
+              <CardContent className="p-3">
+                <p className="text-[10px] text-charcoal-muted uppercase tracking-wide">Rencana Biaya</p>
+                <p className="text-xs sm:text-sm font-semibold text-charcoal mt-1 truncate">
+                  {formatRupiah(monitoringStats.totalPlannedBudget)}
+                </p>
+              </CardContent>
+            </Card>
+            <Card className="bg-white col-span-2 sm:col-span-2 lg:col-span-1">
+              <CardContent className="p-3">
+                <p className="text-[10px] text-charcoal-muted uppercase tracking-wide">Terealisasi</p>
+                <p className="text-xs sm:text-sm font-semibold text-red-700 mt-1 truncate">
+                  {formatRupiah(monitoringStats.totalRealizedBudget)}
+                </p>
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      )}
+
       {/* Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap rounded-lg border border-warm-300 bg-warm-50 p-1">
-          {(
-            [
-              { id: 'all', label: 'Semua' },
-              { id: 'planned', label: 'Terencana' },
-              { id: 'ongoing', label: 'Berjalan' },
-              { id: 'completed', label: 'Selesai' },
-              { id: 'cancelled', label: 'Dibatalkan' },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setStatusFilter(tab.id)}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                statusFilter === tab.id
-                  ? 'bg-sage-600 text-white shadow-xs'
-                  : 'text-charcoal-muted hover:text-charcoal'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex flex-wrap rounded-lg border border-warm-300 bg-warm-50 p-1">
+            {(
+              [
+                { id: 'all', label: 'Semua' },
+                { id: 'planned', label: 'Terencana' },
+                { id: 'ongoing', label: 'Berjalan' },
+                { id: 'completed', label: 'Selesai' },
+                { id: 'cancelled', label: 'Dibatalkan' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStatusFilter(tab.id)}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                  statusFilter === tab.id
+                    ? 'bg-sage-600 text-white shadow-xs'
+                    : 'text-charcoal-muted hover:text-charcoal'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <Link to="/workspace/tasks">
+            <Button size="sm" variant="outline" className="text-xs gap-1.5">
+              <CheckCircle2 className="h-3.5 w-3.5 text-sage-700" />
+              <span>Kelola Tugas Tim</span>
+            </Button>
+          </Link>
         </div>
 
-        <Link to="/workspace/tasks">
-          <Button size="sm" variant="outline" className="text-xs gap-1.5">
-            <CheckCircle2 className="h-3.5 w-3.5 text-sage-700" />
-            <span>Kelola Tugas Tim</span>
-          </Button>
-        </Link>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+          <div className="relative">
+            <Search className="h-3.5 w-3.5 text-charcoal-muted absolute left-3 top-1/2 -translate-y-1/2" />
+            <Input
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Cari program kerja..."
+              className="pl-8 h-8 text-xs"
+            />
+          </div>
+          <select
+            value={picFilter}
+            onChange={(e) => setPicFilter(e.target.value)}
+            className="h-8 rounded-md border border-warm-300 bg-white px-2.5 text-xs text-charcoal"
+          >
+            <option value="">Semua Penanggung Jawab</option>
+            {members.map((m) => (
+              <option key={m.user_id} value={m.user_id}>
+                {m.full_name}
+              </option>
+            ))}
+          </select>
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="h-8 rounded-md border border-warm-300 bg-white px-2.5 text-xs text-charcoal"
+          >
+            <option value="">Semua Kategori</option>
+            {availableCategories.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+          <Input
+            type="date"
+            value={dateFromFilter}
+            onChange={(e) => setDateFromFilter(e.target.value)}
+            title="Rentang mulai"
+            className="h-8 text-xs"
+          />
+          <Input
+            type="date"
+            value={dateToFilter}
+            onChange={(e) => setDateToFilter(e.target.value)}
+            title="Rentang selesai"
+            className="h-8 text-xs"
+          />
+        </div>
       </div>
 
       {/* Content */}
@@ -597,37 +888,76 @@ export const ProgramsWorkspacePage: React.FC = () => {
                       </div>
                     </div>
 
-                    {taskStats.total > 0 && (
-                      <div className="space-y-1 pt-1">
-                        <div className="flex items-center justify-between">
-                          <span>Progres Tugas Terkait</span>
-                          <span className="font-medium text-charcoal">
-                            {taskStats.done}/{taskStats.total} selesai ({progressPct}%)
-                          </span>
+                    {(() => {
+                      const progMilestones = milestonesByProgram.get(prog.id) ?? []
+                      const progMetrics = computeProgramProgress(prog, progMilestones, todayDateKey)
+                      const realizedAmt = financeByProgram.map.get(prog.id) ?? 0
+                      const plannedAmt = Number(prog.planned_budget ?? 0)
+                      const displayPct =
+                        progMetrics.totalMilestones > 0 || progMetrics.isManualOverride
+                          ? progMetrics.effectivePercent
+                          : (progressPct ?? 0)
+
+                      return (
+                        <div className="space-y-2 pt-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1">
+                              <BarChart3 className="h-3.5 w-3.5 text-sage-700" />
+                              <span>
+                                Progres ({progMetrics.totalMilestones > 0
+                                  ? `${progMetrics.completedCount}/${progMetrics.totalMilestones} milestone`
+                                  : `${taskStats.done}/${taskStats.total} tugas`})
+                              </span>
+                            </span>
+                            <span className="font-semibold text-charcoal">{displayPct}%</span>
+                          </div>
+                          <div className="h-1.5 w-full rounded-full bg-warm-200 overflow-hidden">
+                            <div
+                              className="h-full bg-sage-600 rounded-full transition-all"
+                              style={{ width: `${displayPct}%` }}
+                            />
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] pt-0.5">
+                            <span className="inline-flex items-center gap-1">
+                              <Wallet className="h-3 w-3 text-sage-700" />
+                              Anggaran: {formatRupiah(realizedAmt)} / {formatRupiah(plannedAmt)}
+                            </span>
+                            {(progMetrics.isOverdue || progMetrics.delayedCount > 0) && (
+                              <Badge variant="destructive" className="text-[10px] gap-1">
+                                <AlertTriangle className="h-2.5 w-2.5" />
+                                Perlu Perhatian
+                              </Badge>
+                            )}
+                          </div>
                         </div>
-                        <div className="h-1.5 w-full rounded-full bg-warm-200 overflow-hidden">
-                          <div
-                            className="h-full bg-sage-600 rounded-full transition-all"
-                            style={{ width: `${progressPct ?? 0}%` }}
-                          />
-                        </div>
-                      </div>
-                    )}
+                      )
+                    })()}
                   </div>
 
-                  {(editable || isLeadOrAdmin) && (
-                    <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2 border-t border-warm-200">
-                      {isLeadOrAdmin && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => openAssignmentModal(prog)}
-                          className="h-8 px-2.5 text-xs gap-1"
-                        >
-                          <UserPlus className="h-3.5 w-3.5" />
-                          <span>Atur PJ</span>
-                        </Button>
-                      )}
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-warm-200">
+                    <Button
+                      size="sm"
+                      variant="default"
+                      onClick={() => setDetailProgramId(prog.id)}
+                      className="h-8 px-2.5 text-xs gap-1"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      <span>Detail &amp; Monitoring</span>
+                    </Button>
+
+                    {(editable || isLeadOrAdmin) && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {isLeadOrAdmin && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => openAssignmentModal(prog)}
+                            className="h-8 px-2.5 text-xs gap-1"
+                          >
+                            <UserPlus className="h-3.5 w-3.5" />
+                            <span>Atur PJ</span>
+                          </Button>
+                        )}
                       {editable && (
                         <Button
                           size="sm"
@@ -654,8 +984,9 @@ export const ProgramsWorkspacePage: React.FC = () => {
                           <span>Hapus</span>
                         </Button>
                       )}
-                    </div>
-                  )}
+                      </div>
+                    )}
+                  </div>
                 </CardContent>
               </Card>
             )
@@ -673,7 +1004,7 @@ export const ProgramsWorkspacePage: React.FC = () => {
             ? 'Atur detail target, jadwal pelaksanaan, dan status publikasi ke portal publik.'
             : 'Perbarui deskripsi atau status progres program kerja yang ditugaskan kepada Anda.'
         }
-        maxWidthClass="max-w-lg"
+        maxWidthClass="max-w-2xl"
       >
         <form onSubmit={handleSubmit(onSubmitProgram, onProgramValidationError)} className="space-y-4">
           {formError && (
@@ -713,6 +1044,27 @@ export const ProgramsWorkspacePage: React.FC = () => {
             )}
           </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="space-y-1.5">
+              <label htmlFor="prog-category" className="text-xs font-medium text-charcoal block">
+                Kategori Program
+              </label>
+              <Input id="prog-category" placeholder="Misal: Ekonomi & UMKM" {...register('category')} />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="prog-location" className="text-xs font-medium text-charcoal block">
+                Lokasi Pelaksanaan
+              </label>
+              <Input id="prog-location" placeholder="Misal: Dusun Barat" {...register('location')} />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="prog-budget" className="text-xs font-medium text-charcoal block">
+                Anggaran Rencana (Rp)
+              </label>
+              <Input id="prog-budget" type="number" min={0} step="1000" {...register('plannedBudget', { valueAsNumber: true })} />
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <label htmlFor="prog-start" className="text-xs font-medium text-charcoal block">
@@ -728,6 +1080,55 @@ export const ProgramsWorkspacePage: React.FC = () => {
               {errors.endDate && (
                 <p className="text-[11px] text-red-600">{errors.endDate.message}</p>
               )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label htmlFor="prog-bg" className="text-xs font-medium text-charcoal block">
+                Latar Belakang
+              </label>
+              <textarea
+                id="prog-bg"
+                rows={2}
+                className="flex w-full rounded-md border border-warm-300 bg-white px-3 py-2 text-xs text-charcoal"
+                {...register('background')}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="prog-obj" className="text-xs font-medium text-charcoal block">
+                Tujuan Program
+              </label>
+              <textarea
+                id="prog-obj"
+                rows={2}
+                className="flex w-full rounded-md border border-warm-300 bg-white px-3 py-2 text-xs text-charcoal"
+                {...register('objectives')}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="prog-target" className="text-xs font-medium text-charcoal block">
+                Sasaran / Penerima Manfaat
+              </label>
+              <Input id="prog-target" placeholder="Misal: 30 pelaku UMKM desa" {...register('targetBeneficiaries')} />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="prog-indicators" className="text-xs font-medium text-charcoal block">
+                Indikator Keberhasilan
+              </label>
+              <Input id="prog-indicators" placeholder="Misal: 80% peserta membuat akun bisnis" {...register('successIndicators')} />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="prog-output" className="text-xs font-medium text-charcoal block">
+                Target Output
+              </label>
+              <Input id="prog-output" placeholder="Misal: 1 katalog digital UMKM" {...register('targetOutput')} />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="prog-actual" className="text-xs font-medium text-charcoal block">
+                Hasil Aktual
+              </label>
+              <Input id="prog-actual" placeholder="Diisi setelah kegiatan berjalan" {...register('actualResult')} />
             </div>
           </div>
 
@@ -906,6 +1307,46 @@ export const ProgramsWorkspacePage: React.FC = () => {
         cancelLabel="Batal"
         variant="destructive"
         isLoading={deleteMutation.isPending}
+      />
+
+      <ProgramDetailModal
+        open={Boolean(detailProgramId)}
+        onClose={() => {
+          setDetailProgramId(null)
+          if (searchParams.has('programId')) {
+            searchParams.delete('programId')
+            setSearchParams(searchParams, { replace: true })
+          }
+        }}
+        program={(bundle?.programs ?? []).find((p) => p.id === detailProgramId) ?? null}
+        milestones={detailProgramId ? (milestonesByProgram.get(detailProgramId) ?? []) : []}
+        assignments={
+          detailProgramId
+            ? (bundle?.assignments ?? []).filter((a) => a.program_id === detailProgramId)
+            : []
+        }
+        tasks={
+          detailProgramId
+            ? (bundle?.tasks ?? []).filter((t) => t.program_id === detailProgramId)
+            : []
+        }
+        calendarEvents={
+          detailProgramId
+            ? calendarEvents.filter((ev) => ev.related_program_id === detailProgramId)
+            : []
+        }
+        financeTransactions={financeLedger?.transactions ?? []}
+        unallocatedExpenseTotal={financeByProgram.unallocatedExpenseTotal}
+        unallocatedCount={financeByProgram.unallocatedCount}
+        memberMap={memberMap}
+        canManage={Boolean(
+          detailProgramId &&
+            (() => {
+              const p = (bundle?.programs ?? []).find((x) => x.id === detailProgramId)
+              return p ? canEditProgram(p) : false
+            })()
+        )}
+        canOverrideProgress={isLeadOrAdmin}
       />
     </div>
   )

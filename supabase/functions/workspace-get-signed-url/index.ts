@@ -112,6 +112,11 @@ Deno.serve(async (req) => {
         inventoryPhotoRes,
         dutyDocRes,
         sponsorRes,
+        docPhotoRes,
+        actDocCoverRes,
+        actDocPhotoRes,
+        milestoneFileRes,
+        stakeholderPhotoRes,
       ] = await Promise.all([
         supabaseAdmin
           .from('media_assets')
@@ -191,6 +196,36 @@ Deno.serve(async (req) => {
           .eq('logo_file_id', fileObj.id)
           .limit(1)
           .maybeSingle(),
+        supabaseAdmin
+          .from('documentation_photos')
+          .select('id')
+          .eq('file_id', fileObj.id)
+          .limit(1)
+          .maybeSingle(),
+        supabaseAdmin
+          .from('activity_documentations')
+          .select('id')
+          .eq('cover_photo_id', fileObj.id)
+          .limit(1)
+          .maybeSingle(),
+        supabaseAdmin
+          .from('activity_documentation_photos')
+          .select('id')
+          .eq('file_id', fileObj.id)
+          .limit(1)
+          .maybeSingle(),
+        supabaseAdmin
+          .from('work_program_milestone_files')
+          .select('id')
+          .eq('file_id', fileObj.id)
+          .limit(1)
+          .maybeSingle(),
+        supabaseAdmin
+          .from('stakeholder_contacts')
+          .select('id')
+          .eq('photo_file_id', fileObj.id)
+          .limit(1)
+          .maybeSingle(),
       ])
 
       if (mediaRes.data) matchedDomainTable = 'media_assets'
@@ -206,6 +241,11 @@ Deno.serve(async (req) => {
       else if (inventoryPhotoRes.data) matchedDomainTable = 'inventory_photos'
       else if (dutyDocRes.data) matchedDomainTable = 'duty_shift_documentations'
       else if (sponsorRes.data) matchedDomainTable = 'sponsors'
+      else if (docPhotoRes.data) matchedDomainTable = 'documentation_photos'
+      else if (actDocCoverRes.data) matchedDomainTable = 'activity_documentations'
+      else if (actDocPhotoRes.data) matchedDomainTable = 'activity_documentation_photos'
+      else if (milestoneFileRes.data) matchedDomainTable = 'work_program_milestone_files'
+      else if (stakeholderPhotoRes.data) matchedDomainTable = 'stakeholder_contacts'
 
       let isAuthorizedDailyLogAttachment = false
       if (dailyLogAttRes.data) {
@@ -239,6 +279,11 @@ Deno.serve(async (req) => {
           inventoryPhotoRes.data ||
           dutyDocRes.data ||
           sponsorRes.data ||
+          docPhotoRes.data ||
+          actDocCoverRes.data ||
+          actDocPhotoRes.data ||
+          milestoneFileRes.data ||
+          stakeholderPhotoRes.data ||
           isAuthorizedDailyLogAttachment
       )
     }
