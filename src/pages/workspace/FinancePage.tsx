@@ -19,6 +19,7 @@ import {
   PieChart,
   BookOpen,
   Sparkles,
+  Calendar,
 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -38,8 +39,13 @@ import {
 import { getPrivateFileSignedUrl } from '@/services/storageApi'
 import {
   computeFinanceSummaryAndRecap,
+  computeMonthlyLedgerSummaries,
+  FINANCE_BOOKKEEPING_START_MONTH,
   formatFinanceDate,
+  formatMonthYearId,
   formatRupiah,
+  generateMonthlyFinanceCSV,
+  getMakassarCurrentMonthKey,
   getRecapDateRange,
   getFinanceTransactionAuditStatus,
   type FinanceRecapPeriodMode,
@@ -93,6 +99,7 @@ export const FinancePage: React.FC = () => {
   const [openingFileId, setOpeningFileId] = useState<string | null>(null)
 
   // Filters
+  const [monthFilter, setMonthFilter] = useState<string>('all')
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
   const [categoryFilter, setCategoryFilter] = useState<string>('all')
   const [startDateFilter, setStartDateFilter] = useState<string>('')
@@ -173,9 +180,30 @@ export const FinancePage: React.FC = () => {
     [scopedTransactions, categories, activeRecapRange.startDate, activeRecapRange.endDate]
   )
 
+  const currentMonthKey = getMakassarCurrentMonthKey()
+  const initialBookBalance = Number(activeBook?.initial_balance ?? 0) || 0
+
+  const monthlySummaries = useMemo(
+    () =>
+      computeMonthlyLedgerSummaries(
+        scopedTransactions,
+        categories,
+        initialBookBalance,
+        FINANCE_BOOKKEEPING_START_MONTH,
+        currentMonthKey
+      ),
+    [scopedTransactions, categories, initialBookBalance, currentMonthKey]
+  )
+
+  const currentMonthSummary =
+    monthlySummaries.find((m) => m.monthKey === currentMonthKey) ??
+    monthlySummaries[monthlySummaries.length - 1] ??
+    null
+
   const filteredTransactions = useMemo(() => {
     const normalizedSearch = searchQuery.trim().toLowerCase()
     return scopedTransactions.filter((tx) => {
+      if (monthFilter !== 'all' && tx.transaction_date.slice(0, 7) !== monthFilter) return false
       if (typeFilter !== 'all' && tx.type !== typeFilter) return false
       if (categoryFilter === 'uncategorized' && tx.category_id !== null) return false
       if (categoryFilter !== 'all' && categoryFilter !== 'uncategorized' && tx.category_id !== categoryFilter) {
@@ -197,6 +225,7 @@ export const FinancePage: React.FC = () => {
     })
   }, [
     scopedTransactions,
+    monthFilter,
     typeFilter,
     categoryFilter,
     startDateFilter,
@@ -207,6 +236,7 @@ export const FinancePage: React.FC = () => {
   ])
 
   const hasActiveFilters =
+    monthFilter !== 'all' ||
     typeFilter !== 'all' ||
     categoryFilter !== 'all' ||
     Boolean(startDateFilter) ||
@@ -214,6 +244,7 @@ export const FinancePage: React.FC = () => {
     Boolean(searchQuery.trim())
 
   const resetFilters = () => {
+    setMonthFilter('all')
     setTypeFilter('all')
     setCategoryFilter('all')
     setStartDateFilter('')
@@ -477,7 +508,7 @@ export const FinancePage: React.FC = () => {
           }`}
         >
           <Sparkles className="h-4 w-4" />
-          <span>Rekap Periode & Kategori</span>
+          <span>Rekap Bulanan & Kategori</span>
         </button>
       </div>
 
@@ -593,6 +624,51 @@ export const FinancePage: React.FC = () => {
             </Card>
           </div>
 
+          {/* Current Month Continuous Summary (Asia/Makassar) */}
+          {currentMonthSummary && (
+            <Card className="border-sage-200 bg-sage-50/40">
+              <CardContent className="p-4 sm:p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Calendar className="h-4 w-4 text-sage-700" />
+                    <h3 className="text-xs sm:text-sm font-semibold text-charcoal">
+                      Ringkasan Bulan Berjalan: {currentMonthSummary.monthLabel}
+                    </h3>
+                  </div>
+                  <span className="text-[11px] text-charcoal-muted">
+                    Pembukuan berkelanjutan sejak 1 Desember 2026 (WITA)
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                  <div className="rounded-lg border border-warm-200 bg-white p-3">
+                    <span className="text-[11px] text-charcoal-muted block">Saldo Awal Bulan</span>
+                    <span className="font-semibold text-charcoal tabular-nums">
+                      {formatRupiah(currentMonthSummary.openingBalance)}
+                    </span>
+                  </div>
+                  <div className="rounded-lg border border-warm-200 bg-white p-3">
+                    <span className="text-[11px] text-charcoal-muted block">Pemasukan Bulan Ini</span>
+                    <span className="font-semibold text-emerald-700 tabular-nums">
+                      {formatRupiah(currentMonthSummary.income)}
+                    </span>
+                  </div>
+                  <div className="rounded-lg border border-warm-200 bg-white p-3">
+                    <span className="text-[11px] text-charcoal-muted block">Pengeluaran Bulan Ini</span>
+                    <span className="font-semibold text-rose-700 tabular-nums">
+                      {formatRupiah(currentMonthSummary.expense)}
+                    </span>
+                  </div>
+                  <div className="rounded-lg border border-warm-200 bg-white p-3">
+                    <span className="text-[11px] text-charcoal-muted block">Saldo Akhir Bulan</span>
+                    <span className="font-semibold text-charcoal tabular-nums">
+                      {formatRupiah(currentMonthSummary.closingBalance)}
+                    </span>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
           {/* Filter & Riwayat Transaksi */}
           <Card className="border-warm-300 bg-white">
             <CardContent className="p-5 sm:p-6 space-y-5">
@@ -619,7 +695,7 @@ export const FinancePage: React.FC = () => {
               </div>
 
               {/* Filter Bar */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
                 <div className="relative lg:col-span-2">
                   <Search className="h-3.5 w-3.5 text-charcoal-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <Input
@@ -631,6 +707,20 @@ export const FinancePage: React.FC = () => {
                     className="pl-9 text-xs h-9"
                   />
                 </div>
+
+                <select
+                  aria-label="Filter bulan dan tahun"
+                  value={monthFilter}
+                  onChange={(e) => setMonthFilter(e.target.value)}
+                  className="flex h-9 w-full rounded-md border border-warm-300 bg-white px-3 py-1.5 text-xs text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-500"
+                >
+                  <option value="all">Semua Bulan</option>
+                  {monthlySummaries.map((m) => (
+                    <option key={m.monthKey} value={m.monthKey}>
+                      {m.monthLabel}
+                    </option>
+                  ))}
+                </select>
 
                 <select
                   aria-label="Filter jenis transaksi"
@@ -964,9 +1054,121 @@ export const FinancePage: React.FC = () => {
         />
       )}
 
-      {/* Tab 3: Rekap Periode & Kategori */}
+      {/* Tab 3: Rekap Bulanan & Kategori */}
       {activeTab === 'recap' && (
-        <Card className="border-warm-300 bg-white">
+        <div className="space-y-5">
+          {/* Automatic Continuous Monthly Summaries */}
+          <Card className="border-warm-300 bg-white">
+            <CardContent className="p-5 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-warm-200 pb-3">
+                <div>
+                  <div className="text-xs font-semibold text-sage-700 uppercase tracking-wider">
+                    Rekap Bulanan Otomatis
+                  </div>
+                  <h2 className="text-base font-serif font-semibold text-charcoal mt-0.5">
+                    Riwayat Bulanan Buku Kas (Mulai {formatMonthYearId(FINANCE_BOOKKEEPING_START_MONTH)})
+                  </h2>
+                </div>
+                <span className="text-[11px] text-charcoal-muted">
+                  Saldo akhir tiap bulan otomatis menjadi saldo awal bulan berikutnya
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {monthlySummaries.map((m) => (
+                  <div
+                    key={m.monthKey}
+                    className={`rounded-xl border p-4 space-y-3 ${
+                      m.monthKey === currentMonthKey
+                        ? 'border-sage-400 bg-sage-50/50'
+                        : 'border-warm-200 bg-warm-50/40'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-serif font-semibold text-sm text-charcoal">
+                        {m.monthLabel}
+                      </span>
+                      {m.monthKey === currentMonthKey && (
+                        <Badge variant="outline" className="text-[10px] bg-white text-sage-800 border-sage-300">
+                          Bulan Berjalan
+                        </Badge>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5 text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-charcoal-muted">Saldo Awal</span>
+                        <span className="font-medium text-charcoal tabular-nums">
+                          {formatRupiah(m.openingBalance)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-charcoal-muted">Pemasukan</span>
+                        <span className="font-medium text-emerald-700 tabular-nums">
+                          {formatRupiah(m.income)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-charcoal-muted">Pengeluaran</span>
+                        <span className="font-medium text-rose-700 tabular-nums">
+                          {formatRupiah(m.expense)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between pt-1.5 border-t border-warm-200">
+                        <span className="font-semibold text-charcoal">Saldo Akhir</span>
+                        <span className="font-bold text-charcoal tabular-nums">
+                          {formatRupiah(m.closingBalance)}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-charcoal-muted">
+                        {m.transactionCount} transaksi efektif
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="text-xs h-7 flex-1 bg-white"
+                        onClick={() => {
+                          setMonthFilter(m.monthKey)
+                          setActiveTab('transactions')
+                        }}
+                      >
+                        Buka Transaksi
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="text-xs h-7 bg-white"
+                        title={`Ekspor laporan CSV ${m.monthLabel}`}
+                        onClick={() => {
+                          const csv = generateMonthlyFinanceCSV({
+                            monthSummary: m,
+                            categories,
+                            membersById,
+                          })
+                          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+                          const url = URL.createObjectURL(blob)
+                          const a = document.createElement('a')
+                          a.href = url
+                          a.download = `laporan-keuangan-${m.monthKey}.csv`
+                          a.click()
+                          URL.revokeObjectURL(url)
+                        }}
+                      >
+                        <Download className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="border-warm-300 bg-white">
           <CardContent className="p-5 sm:p-6 space-y-5">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-warm-200 pb-4">
               <div>
@@ -1096,6 +1298,7 @@ export const FinancePage: React.FC = () => {
             </div>
           </CardContent>
         </Card>
+        </div>
       )}
 
       {/* Modals for Bendahara / Super Admin */}

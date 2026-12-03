@@ -6,6 +6,8 @@ import type {
 } from '@/types/database'
 
 export const KKN_TIMEZONE = 'Asia/Makassar'
+export const FINANCE_BOOKKEEPING_START_DATE = '2026-12-01'
+export const FINANCE_BOOKKEEPING_START_MONTH = '2026-12'
 
 const IDR_FORMATTER = new Intl.NumberFormat('id-ID', {
   style: 'currency',
@@ -15,6 +17,21 @@ const IDR_FORMATTER = new Intl.NumberFormat('id-ID', {
 
 export function getMakassarDateKey(date: Date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: KKN_TIMEZONE }).format(date)
+}
+
+export function getMakassarCurrentMonthKey(date: Date = new Date()): string {
+  return getMakassarDateKey(date).slice(0, 7)
+}
+
+export function formatMonthYearId(monthKey: string): string {
+  if (!/^\d{4}-\d{2}$/.test(monthKey)) return monthKey
+  const [y, m] = monthKey.split('-').map(Number)
+  const dt = new Date(Date.UTC(y, m - 1, 15, 12, 0, 0))
+  return new Intl.DateTimeFormat('id-ID', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: KKN_TIMEZONE,
+  }).format(dt)
 }
 
 export const ALLOWED_RECEIPT_MIME_TYPES = new Set([
@@ -801,6 +818,191 @@ export function generateExpenditureAnalyticsCSV(params: {
         `"${purpose.replace(/"/g, '""')}"`,
         `"${(tx.description || '').replace(/"/g, '""')}"`,
         tx.amount,
+        `"${recorderName.replace(/"/g, '""')}"`,
+      ].join(',')
+    )
+  }
+
+  return '\uFEFF' + lines.join('\n')
+}
+
+export interface MonthlyLedgerSummary {
+  monthKey: string
+  monthLabel: string
+  startDate: string
+  endDate: string
+  openingBalance: number
+  income: number
+  expense: number
+  closingBalance: number
+  transactionCount: number
+  totalRowsCount: number
+  categoryBreakdown: CategoryBreakdownItem[]
+  transactions: FinanceTransaction[]
+}
+
+function nextMonthKey(monthKey: string): string {
+  const [y, m] = monthKey.split('-').map(Number)
+  if (m === 12) return `${y + 1}-01`
+  return `${y}-${String(m + 1).padStart(2, '0')}`
+}
+
+function getMonthBounds(monthKey: string): { startDate: string; endDate: string } {
+  const [y, m] = monthKey.split('-').map(Number)
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  return {
+    startDate: `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-01`,
+    endDate: `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`,
+  }
+}
+
+export function computeMonthlyLedgerSummaries(
+  transactions: FinanceTransaction[],
+  categories: FinanceCategory[] = [],
+  initialBalance = 0,
+  startMonth = FINANCE_BOOKKEEPING_START_MONTH,
+  currentMonth = getMakassarCurrentMonthKey()
+): MonthlyLedgerSummary[] {
+  const { reversedTargetIds, effectiveTransactions } = classifyFinanceTransactions(transactions)
+
+  const categoryMap = new Map<string, FinanceCategory>()
+  for (const c of categories) {
+    categoryMap.set(c.id, c)
+  }
+
+  let maxTxMonth = startMonth
+  let preStartNet = 0
+  const effectiveByMonth = new Map<string, FinanceTransaction[]>()
+  const allRowsByMonth = new Map<string, FinanceTransaction[]>()
+
+  for (const tx of transactions) {
+    const mk = tx.transaction_date.slice(0, 7)
+    const list = allRowsByMonth.get(mk) ?? []
+    list.push(tx)
+    allRowsByMonth.set(mk, list)
+  }
+
+  for (const tx of effectiveTransactions) {
+    const mk = tx.transaction_date.slice(0, 7)
+    if (mk > maxTxMonth) maxTxMonth = mk
+    const amt = Number(tx.amount) || 0
+    if (mk < startMonth) {
+      preStartNet += tx.type === 'income' ? amt : -amt
+      continue
+    }
+    const list = effectiveByMonth.get(mk) ?? []
+    list.push(tx)
+    effectiveByMonth.set(mk, list)
+  }
+
+  const endMonth = currentMonth > maxTxMonth ? (currentMonth > startMonth ? currentMonth : startMonth) : maxTxMonth
+  const effectiveEndMonth = endMonth >= startMonth ? endMonth : startMonth
+
+  const summaries: MonthlyLedgerSummary[] = []
+  let runningBalance = initialBalance + preStartNet
+  let cursor = startMonth
+
+  while (cursor <= effectiveEndMonth) {
+    const monthEffective = effectiveByMonth.get(cursor) ?? []
+    const monthAll = allRowsByMonth.get(cursor) ?? []
+    let income = 0
+    let expense = 0
+
+    const catAgg = new Map<string, CategoryBreakdownItem>()
+    for (const tx of monthEffective) {
+      if (tx.reversal_of_transaction_id || reversedTargetIds.has(tx.id)) continue
+      const amt = Number(tx.amount) || 0
+      if (tx.type === 'income') income += amt
+      else expense += amt
+
+      const catKey = `${tx.type}::${tx.category_id ?? 'uncategorized'}`
+      const catObj = tx.category_id ? categoryMap.get(tx.category_id) : undefined
+      const existing = catAgg.get(catKey)
+      if (existing) {
+        existing.totalAmount += amt
+        existing.transactionCount += 1
+      } else {
+        catAgg.set(catKey, {
+          categoryId: tx.category_id,
+          categoryName: catObj?.name ?? (tx.category_id ? 'Kategori Lain' : 'Tanpa Kategori'),
+          type: tx.type,
+          totalAmount: amt,
+          transactionCount: 1,
+        })
+      }
+    }
+
+    const openingBalance = runningBalance
+    const closingBalance = openingBalance + income - expense
+    const { startDate, endDate } = getMonthBounds(cursor)
+
+    summaries.push({
+      monthKey: cursor,
+      monthLabel: formatMonthYearId(cursor),
+      startDate,
+      endDate,
+      openingBalance,
+      income,
+      expense,
+      closingBalance,
+      transactionCount: monthEffective.length,
+      totalRowsCount: monthAll.length,
+      categoryBreakdown: Array.from(catAgg.values()).sort((a, b) => b.totalAmount - a.totalAmount),
+      transactions: monthAll,
+    })
+
+    runningBalance = closingBalance
+    cursor = nextMonthKey(cursor)
+  }
+
+  return summaries
+}
+
+export function generateMonthlyFinanceCSV(params: {
+  monthSummary: MonthlyLedgerSummary
+  categories: FinanceCategory[]
+  membersById: Record<string, WorkspaceMemberSummary>
+}): string {
+  const { monthSummary, categories, membersById } = params
+  const categoryMap = new Map<string, FinanceCategory>()
+  for (const c of categories) categoryMap.set(c.id, c)
+
+  const lines: string[] = [
+    `LAPORAN KEUANGAN BULANAN KKN SPACE - ${monthSummary.monthLabel.toUpperCase()}`,
+    `Periode: "${monthSummary.startDate} s.d. ${monthSummary.endDate}"`,
+    `Saldo Awal Bulan: ${monthSummary.openingBalance}`,
+    `Total Pemasukan: ${monthSummary.income}`,
+    `Total Pengeluaran: ${monthSummary.expense}`,
+    `Saldo Akhir Bulan: ${monthSummary.closingBalance}`,
+    `Jumlah Transaksi Efektif: ${monthSummary.transactionCount}`,
+    '',
+    '--- REKAP PER KATEGORI ---',
+    'Jenis,Kategori,Jumlah Transaksi,Total (Rp)',
+  ]
+
+  for (const cat of monthSummary.categoryBreakdown) {
+    lines.push(
+      `"${cat.type === 'income' ? 'Pemasukan' : 'Pengeluaran'}","${cat.categoryName.replace(/"/g, '""')}",${cat.transactionCount},${cat.totalAmount}`
+    )
+  }
+
+  lines.push('')
+  lines.push('--- RINCIAN TRANSAKSI ---')
+  lines.push('ID Transaksi,Tanggal Transaksi,Jenis,Kategori,Deskripsi,Nominal (Rp),Pihak Terkait,Pencatat')
+
+  for (const tx of monthSummary.transactions) {
+    const catName = tx.category_id ? categoryMap.get(tx.category_id)?.name || 'Kategori Lain' : 'Tanpa Kategori'
+    const recorderName = membersById[tx.recorded_by]?.full_name || '-'
+    const party = tx.recipient_or_vendor?.trim() || '-'
+    lines.push(
+      [
+        tx.id,
+        tx.transaction_date,
+        tx.type === 'income' ? 'Pemasukan' : 'Pengeluaran',
+        `"${catName.replace(/"/g, '""')}"`,
+        `"${(tx.description || '').replace(/"/g, '""')}"`,
+        tx.amount,
+        `"${party.replace(/"/g, '""')}"`,
         `"${recorderName.replace(/"/g, '""')}"`,
       ].join(',')
     )
