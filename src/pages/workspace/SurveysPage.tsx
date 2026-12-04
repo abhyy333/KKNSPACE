@@ -23,6 +23,15 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Modal } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
+import { ExportMenuButton } from '@/components/common/ExportMenuButton'
+import {
+  buildExportFileName,
+  exportToCsv,
+  exportToDocx,
+  exportToPdf,
+  type ExportColumn,
+  type ExportFormat,
+} from '@/services/globalExportService'
 import type {
   SurveyCategory,
   SurveyResponseStatus,
@@ -211,34 +220,41 @@ export const SurveysPage: React.FC = () => {
     }
   }
 
-  // Export to CSV
-  const handleExportCSV = () => {
+  const handleExportSurveys = async (format: ExportFormat) => {
     if (responses.length === 0) {
-      toast({ title: 'Tidak Ada Data untuk Diekspor', variant: 'error' })
-      return
+      throw new Error('Tidak ada respons survei untuk diekspor.')
     }
 
-    const headers = ['ID', 'Kategori', 'Judul Formulir', 'Dusun', 'Responden/Subjek', 'Status', 'Pengumpul', 'Tanggal Pengumpulan']
-    const rows = responses.map((r) => [
-      r.id,
-      r.form?.category || '-',
-      `"${(r.form?.title || '').replace(/"/g, '""')}"`,
-      r.dusun || '-',
-      `"${(r.respondent_name || '-').replace(/"/g, '""')}"`,
-      r.status,
-      r.submitter?.full_name || '-',
-      new Date(r.created_at).toLocaleDateString('id-ID'),
-    ])
+    const fileName = buildExportFileName('Survei_Desa', format, new Date().toISOString().slice(0, 10))
+    const columns: ExportColumn<SurveyResponseDetail>[] = [
+      { header: 'Kategori', accessor: (r) => r.form?.category || '-' },
+      { header: 'Judul Formulir', accessor: (r) => r.form?.title || '-' },
+      { header: 'Dusun', accessor: (r) => r.dusun || '-' },
+      { header: 'Responden / Subjek', accessor: (r) => r.respondent_name || '-' },
+      { header: 'Status', accessor: (r) => r.status },
+      { header: 'Petugas', accessor: (r) => r.submitter?.full_name || '-' },
+      {
+        header: 'Tanggal Pengumpulan',
+        accessor: (r) => r.created_at.slice(0, 10),
+      },
+    ]
 
-    const csvContent = [headers.join(','), ...rows.map((e) => e.join(','))].join('\n')
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.setAttribute('href', url)
-    link.setAttribute('download', `rekapitulasi_survei_kkn_${new Date().toISOString().slice(0, 10)}.csv`)
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
+    const payload = {
+      fileName,
+      title: 'Rekapitulasi Survei & Pendataan Lapangan Desa',
+      subtitle: 'Ringkasan hasil pengumpulan data lapangan per dusun dan formulir',
+      scopeLabel: 'Semua Respons Tersimpan',
+      columns,
+      rows: responses,
+      summaryPairs: [
+        { label: 'Total Formulir', value: String(forms.length) },
+        { label: 'Total Respons', value: String(responses.length) },
+      ],
+    }
+
+    if (format === 'csv') exportToCsv(payload)
+    else if (format === 'pdf') exportToPdf(payload)
+    else await exportToDocx(payload)
   }
 
   return (
@@ -276,10 +292,7 @@ export const SurveysPage: React.FC = () => {
             <span>Segarkan</span>
           </Button>
 
-          <Button size="sm" variant="outline" onClick={handleExportCSV} className="text-xs gap-1.5">
-            <Download className="h-3.5 w-3.5" />
-            <span>Ekspor CSV</span>
-          </Button>
+          <ExportMenuButton onExport={handleExportSurveys} />
 
           {canManage && (
             <Button

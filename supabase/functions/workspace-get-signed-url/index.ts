@@ -43,6 +43,7 @@ Deno.serve(async (req) => {
 
     const isSuperAdmin = Boolean(adminRes.data)
     const isActiveMember = Boolean(membershipRes.data)
+    const isDplOnly = !isSuperAdmin && membershipRes.data?.role === 'dpl'
 
     if (!isSuperAdmin && !isActiveMember) {
       return errorResponse(
@@ -90,8 +91,9 @@ Deno.serve(async (req) => {
     }
 
     // Only allow uploader fallback when both uploader ID and storage UUID folder prefix match the caller
+    // DPL must only access explicitly allowed & published domain files
     const ownsUploaderFolder =
-      fileObj.uploaded_by === caller.id && objectPath.startsWith(`${caller.id}/`)
+      !isDplOnly && fileObj.uploaded_by === caller.id && objectPath.startsWith(`${caller.id}/`)
 
     // Validate domain entity linkage (Super Admin gets full KKN domain access without blind unlinked bypass)
     let matchedDomainTable: string | null = ownsUploaderFolder ? 'file_objects:own_folder' : null
@@ -120,13 +122,13 @@ Deno.serve(async (req) => {
       ] = await Promise.all([
         supabaseAdmin
           .from('media_assets')
-          .select('id')
+          .select('id, publication_status')
           .eq('file_id', fileObj.id)
           .limit(1)
           .maybeSingle(),
         supabaseAdmin
           .from('documents')
-          .select('id')
+          .select('id, publication_status')
           .eq('file_id', fileObj.id)
           .limit(1)
           .maybeSingle(),
@@ -198,19 +200,19 @@ Deno.serve(async (req) => {
           .maybeSingle(),
         supabaseAdmin
           .from('documentation_photos')
-          .select('id')
+          .select('id, media_assets!inner(publication_status)')
           .eq('file_id', fileObj.id)
           .limit(1)
           .maybeSingle(),
         supabaseAdmin
           .from('activity_documentations')
-          .select('id')
+          .select('id, publication_status')
           .eq('cover_photo_id', fileObj.id)
           .limit(1)
           .maybeSingle(),
         supabaseAdmin
           .from('activity_documentation_photos')
-          .select('id')
+          .select('id, activity_documentations!inner(publication_status)')
           .eq('file_id', fileObj.id)
           .limit(1)
           .maybeSingle(),
@@ -248,7 +250,7 @@ Deno.serve(async (req) => {
       else if (stakeholderPhotoRes.data) matchedDomainTable = 'stakeholder_contacts'
 
       let isAuthorizedDailyLogAttachment = false
-      if (dailyLogAttRes.data) {
+      if (!isDplOnly && dailyLogAttRes.data) {
         if (isSuperAdmin) {
           isAuthorizedDailyLogAttachment = true
         } else if (isActiveMember) {
@@ -260,28 +262,61 @@ Deno.serve(async (req) => {
           const authorId = Array.isArray(rawLog) ? rawLog[0]?.author_id : rawLog?.author_id
           const memberRole = membershipRes.data?.role
           const canReadAllDailyLogs =
-            memberRole === 'ketua' || memberRole === 'sekretaris' || memberRole === 'dpl'
+            memberRole === 'ketua' || memberRole === 'sekretaris'
           isAuthorizedDailyLogAttachment =
             canReadAllDailyLogs || Boolean(authorId && authorId === caller.id)
         }
       }
 
+      const getNestedStatus = (val: unknown): string | null => {
+        if (!val) return null
+        if (Array.isArray(val)) {
+          return (val[0] as { publication_status?: string } | undefined)?.publication_status ?? null
+        }
+        return (val as { publication_status?: string }).publication_status ?? null
+      }
+
+      const isMediaAllowed = Boolean(
+        mediaRes.data && (!isDplOnly || mediaRes.data.publication_status === 'published')
+      )
+      const isDocAllowed = Boolean(
+        docRes.data && (!isDplOnly || docRes.data.publication_status === 'published')
+      )
+      const isDocPhotoAllowed = Boolean(
+        docPhotoRes.data &&
+          (!isDplOnly ||
+            getNestedStatus((docPhotoRes.data as { media_assets?: unknown }).media_assets) ===
+              'published')
+      )
+      const isActDocCoverAllowed = Boolean(
+        actDocCoverRes.data &&
+          (!isDplOnly || actDocCoverRes.data.publication_status === 'published')
+      )
+      const isActDocPhotoAllowed = Boolean(
+        actDocPhotoRes.data &&
+          (!isDplOnly ||
+            getNestedStatus(
+              (actDocPhotoRes.data as { activity_documentations?: unknown })
+                .activity_documentations
+            ) === 'published')
+      )
+
       isAuthorizedFile = Boolean(
-        mediaRes.data ||
-          docRes.data ||
-          reportVerRes.data ||
+        isMediaAllowed ||
+          isDocAllowed ||
+          (!isDplOnly && reportVerRes.data) ||
           groupRes.data ||
           avatarRes.data ||
           directoryPhotoRes.data ||
-          financeRes.data ||
+          (!isDplOnly && financeRes.data) ||
           surveyAttRes.data ||
           inventoryItemRes.data ||
           inventoryPhotoRes.data ||
           dutyDocRes.data ||
           sponsorRes.data ||
-          docPhotoRes.data ||
-          actDocCoverRes.data ||
-          actDocPhotoRes.data ||
+          isDocPhotoAllowed ||
+          isActDocCoverAllowed ||
+          isActDocPhotoAllowed ||
           milestoneFileRes.data ||
           stakeholderPhotoRes.data ||
           isAuthorizedDailyLogAttachment

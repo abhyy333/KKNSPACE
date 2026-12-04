@@ -347,8 +347,9 @@ export const OverviewPage: React.FC = () => {
     return map
   }, [data?.taskAssignees, memberMap])
 
-  const canCreateDocumentation = Boolean(user) && !(membership?.role === 'dpl' && !isSuperAdmin)
-  const canViewFinance = Boolean(user && (isSuperAdmin || membership?.status === 'active'))
+  const isDplOnly = membership?.role === 'dpl' && !isSuperAdmin
+  const canCreateDocumentation = Boolean(user) && !isDplOnly
+  const canViewFinance = Boolean(user && !isDplOnly && (isSuperAdmin || membership?.status === 'active'))
   const [docFormOpen, setDocFormOpen] = useState(false)
   const [recentSavedDoc, setRecentSavedDoc] = useState<ActivityDocumentation | null>(null)
 
@@ -573,7 +574,7 @@ export const OverviewPage: React.FC = () => {
       )}
 
       {/* Real-time Status Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className={`grid grid-cols-1 sm:grid-cols-2 ${canViewFinance ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-4`}>
         <Link to="/workspace/programs" className="block group">
           <Card className="transition-colors group-hover:border-sage-400">
             <CardContent className="p-5 flex items-center justify-between">
@@ -640,28 +641,30 @@ export const OverviewPage: React.FC = () => {
           </Card>
         </Link>
 
-        <Link to="/workspace/finance" className="block group">
-          <Card className="transition-colors group-hover:border-sage-400">
-            <CardContent className="p-5 flex items-center justify-between">
-              <div className="min-w-0">
-                <p className="text-[11px] font-medium text-charcoal-muted uppercase tracking-wider">
-                  {t('workspace.overview.financeBalance')}
-                </p>
-                <h3 className="text-2xl font-serif font-semibold text-charcoal mt-1 truncate">
-                  {formatCurrency(data.finance.balance, locale)}
-                </h3>
-                <p className="text-xs text-charcoal-muted mt-1">
-                  {data.finance.transactionCount === 0
-                    ? 'Belum ada transaksi kas'
-                    : `${data.finance.transactionCount} transaksi tercatat`}
-                </p>
-              </div>
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-50 text-emerald-800 shrink-0">
-                <DollarSign className="h-5 w-5" />
-              </div>
-            </CardContent>
-          </Card>
-        </Link>
+        {canViewFinance && (
+          <Link to="/workspace/finance" className="block group">
+            <Card className="transition-colors group-hover:border-sage-400">
+              <CardContent className="p-5 flex items-center justify-between">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-medium text-charcoal-muted uppercase tracking-wider">
+                    {t('workspace.overview.financeBalance')}
+                  </p>
+                  <h3 className="text-2xl font-serif font-semibold text-charcoal mt-1 truncate">
+                    {formatCurrency(data.finance.balance, locale)}
+                  </h3>
+                  <p className="text-xs text-charcoal-muted mt-1">
+                    {data.finance.transactionCount === 0
+                      ? 'Belum ada transaksi kas'
+                      : `${data.finance.transactionCount} transaksi tercatat`}
+                  </p>
+                </div>
+                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-50 text-emerald-800 shrink-0">
+                  <DollarSign className="h-5 w-5" />
+                </div>
+              </CardContent>
+            </Card>
+          </Link>
+        )}
 
         <Link to="/workspace/members" className="block group">
           <Card className="transition-colors group-hover:border-sage-400">

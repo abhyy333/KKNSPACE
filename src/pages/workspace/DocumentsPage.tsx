@@ -9,6 +9,14 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ConfirmDialog, Modal } from '@/components/ui/dialog'
 import { DocumentPreviewModal, type PreviewableDocument } from '@/components/common/DocumentPreviewModal'
+import { ExportMenuButton } from '@/components/common/ExportMenuButton'
+import {
+  buildExportFileName,
+  exportToCsv,
+  exportToPdf,
+  type ExportColumn,
+  type ExportFormat,
+} from '@/services/globalExportService'
 import { useToast } from '@/components/ui/toast'
 import { useAuth } from '@/hooks/useAuth'
 import { fetchOfficialKknMembers } from '@/services/dashboardApi'
@@ -261,6 +269,35 @@ export const DocumentsPage: React.FC = () => {
     return idx >= 0 ? idx : 0
   }, [filteredDocs, previewDocId])
 
+  const handleExportDocuments = async (format: ExportFormat, scope: 'filtered' | 'all') => {
+    const targetRows = scope === 'filtered' ? filteredDocs : docs
+    if (targetRows.length === 0) {
+      throw new Error('Tidak ada dokumen pada cakupan yang dipilih.')
+    }
+
+    const fileName = buildExportFileName('Arsip_Dokumen', format, new Date().toISOString().slice(0, 10))
+    const columns: ExportColumn<DocumentWithFile>[] = [
+      { header: 'Judul Dokumen', accessor: (d) => d.title },
+      { header: 'Tipe Berkas', accessor: (d) => d.file?.mime_type || '-' },
+      { header: 'Nama Berkas', accessor: (d) => d.file?.original_name || '-' },
+      { header: 'Publikasi', accessor: (d) => d.publication_status },
+      { header: 'Pengunggah', accessor: (d) => (d.uploaded_by ? memberMap.get(d.uploaded_by)?.full_name : null) || '-' },
+      { header: 'Tanggal Unggah', accessor: (d) => d.created_at.slice(0, 10) },
+    ]
+
+    const payload = {
+      fileName,
+      title: 'Indeks Arsip Berkas & Dokumen Posko KKN',
+      subtitle: 'Daftar surat menyurat, proposal, SK, dan berkas administrasi',
+      scopeLabel: scope === 'filtered' ? 'Dokumen Terfilter' : 'Semua Dokumen',
+      columns,
+      rows: targetRows,
+    }
+
+    if (format === 'csv') exportToCsv(payload)
+    else if (format === 'pdf') exportToPdf(payload)
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-warm-300 pb-5">
@@ -273,7 +310,19 @@ export const DocumentsPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <ExportMenuButton
+            onExport={handleExportDocuments}
+            hasActiveFilter={Boolean(searchTerm.trim() || filteredDocs.length !== docs.length)}
+            filteredCount={filteredDocs.length}
+            totalCount={docs.length}
+            formatAvailability={{
+              docx: {
+                disabled: true,
+                reason: 'Indeks berkas biner cukup diekspor ke CSV atau PDF.',
+              },
+            }}
+          />
           <Button
             size="sm"
             variant="outline"

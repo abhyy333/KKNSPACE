@@ -51,3 +51,22 @@ export const WorkspaceGuard: React.FC<{ children: React.ReactNode }> = ({ childr
 
   return <>{children}</>
 }
+
+export const NonDplGuard: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { membership, isSuperAdmin, isLoading } = useAuth()
+
+  if (isLoading) {
+    return (
+      <div className="min-h-[60vh] flex flex-col justify-center items-center">
+        <Loader2 className="h-7 w-7 text-sage-600 animate-spin" />
+        <span className="mt-3 text-xs text-charcoal-muted">Memverifikasi hak akses modul...</span>
+      </div>
+    )
+  }
+
+  if (!isSuperAdmin && membership?.role === 'dpl') {
+    return <Navigate to="/workspace" replace />
+  }
+
+  return <>{children}</>
+}

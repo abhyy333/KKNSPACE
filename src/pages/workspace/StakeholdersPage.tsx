@@ -6,6 +6,15 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ConfirmDialog, Modal } from '@/components/ui/dialog'
+import { ExportMenuButton } from '@/components/common/ExportMenuButton'
+import {
+  buildExportFileName,
+  exportToCsv,
+  exportToDocx,
+  exportToPdf,
+  type ExportColumn,
+  type ExportFormat,
+} from '@/services/globalExportService'
 import { StakeholderDetailModal } from '@/components/stakeholders/StakeholderDetailModal'
 import { useToast } from '@/components/ui/toast'
 import { useAuth } from '@/hooks/useAuth'
@@ -44,7 +53,6 @@ import {
   AlertTriangle,
   Building2,
   Contact,
-  Download,
   Edit3,
   Eye,
   Lock,
@@ -427,50 +435,38 @@ export const StakeholdersPage: React.FC = () => {
     setImportReport(null)
   }
 
-  const handleExportCsv = () => {
-    if (filteredContacts.length === 0) {
-      toast({ title: 'Tidak ada kontak untuk diekspor', variant: 'warning' })
-      return
+  const handleExportContacts = async (format: ExportFormat, scope: 'filtered' | 'all') => {
+    const targetRows = scope === 'filtered' ? filteredContacts : contacts
+    if (targetRows.length === 0) {
+      throw new Error('Tidak ada kontak pada cakupan yang dipilih.')
     }
-    const headers = [
-      'Tipe',
-      'Nama',
-      'Jabatan',
-      'Instansi',
-      'Kategori',
-      'Telepon',
-      'WhatsApp',
-      'Email',
-      'Alamat',
-      'Catatan',
+
+    const fileName = buildExportFileName('Direktori_Stakeholder', format)
+    const columns: ExportColumn<(typeof targetRows)[number]>[] = [
+      { header: 'Tipe', accessor: (c) => (c.entity_type === 'organization' ? 'Organisasi' : 'Individu') },
+      { header: 'Nama', accessor: (c) => c.full_name },
+      { header: 'Jabatan', accessor: (c) => c.job_title || '-' },
+      { header: 'Instansi', accessor: (c) => c.organization || '-' },
+      { header: 'Kategori', accessor: (c) => c.category },
+      { header: 'Telepon', accessor: (c) => c.phone || '-' },
+      { header: 'WhatsApp', accessor: (c) => c.whatsapp_number || '-' },
+      { header: 'Email', accessor: (c) => c.email || '-' },
+      { header: 'Alamat', accessor: (c) => c.address || '-' },
+      { header: 'Catatan', accessor: (c) => c.notes || '-' },
     ]
-    const esc = (v: string | null | undefined) =>
-      `"${(v ?? '').replace(/"/g, '""')}"`
-    const rows = filteredContacts.map((c) =>
-      [
-        c.entity_type === 'organization' ? 'Organisasi' : 'Individu',
-        esc(c.full_name),
-        esc(c.job_title),
-        esc(c.organization),
-        esc(c.category),
-        esc(c.phone),
-        esc(c.whatsapp_number),
-        esc(c.email),
-        esc(c.address),
-        esc(c.notes),
-      ].join(',')
-    )
-    const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n')
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `direktori-kontak-kkn-${new Date().toISOString().slice(0, 10)}.csv`
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
-    URL.revokeObjectURL(url)
-    toast({ title: 'Ekspor CSV Berhasil', variant: 'success' })
+
+    const payload = {
+      fileName,
+      title: 'Direktori Kontak & Stakeholder Internal KKN',
+      subtitle: 'Dokumen internal tim posko — tidak untuk distribusi publik',
+      scopeLabel: scope === 'filtered' ? 'Kontak Terfilter' : 'Semua Kontak',
+      columns,
+      rows: targetRows,
+    }
+
+    if (format === 'csv') exportToCsv(payload)
+    else if (format === 'pdf') exportToPdf(payload)
+    else await exportToDocx(payload)
   }
 
   const detailContact = contacts.find((c) => c.id === detailContactId) ?? null
@@ -510,10 +506,12 @@ export const StakeholdersPage: React.FC = () => {
               <span>Import CSV</span>
             </Button>
           )}
-          <Button size="sm" variant="outline" onClick={handleExportCsv} className="text-xs gap-1.5">
-            <Download className="h-3.5 w-3.5" />
-            <span>Ekspor CSV</span>
-          </Button>
+          <ExportMenuButton
+            onExport={handleExportContacts}
+            hasActiveFilter={Boolean(searchTerm.trim() || categoryFilter !== 'all')}
+            filteredCount={filteredContacts.length}
+            totalCount={contacts.length}
+          />
           {canAdmin && (
             <Button size="sm" variant="outline" onClick={() => setCatModalOpen(true)} className="text-xs gap-1.5">
               <Tags className="h-3.5 w-3.5" />

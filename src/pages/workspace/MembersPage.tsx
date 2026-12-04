@@ -11,6 +11,15 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Modal } from '@/components/ui/dialog'
 import { useToast } from '@/components/ui/toast'
 import { DirectoryMemberModal } from '@/components/workspace/DirectoryMemberModal'
+import { ExportMenuButton } from '@/components/common/ExportMenuButton'
+import {
+  buildExportFileName,
+  exportToCsv,
+  exportToDocx,
+  exportToPdf,
+  type ExportColumn,
+  type ExportFormat,
+} from '@/services/globalExportService'
 import { useAuth } from '@/hooks/useAuth'
 import {
   ACADEMIC_STATUS_LABELS,
@@ -400,6 +409,39 @@ export const MembersPage: React.FC = () => {
     )
   }
 
+  const handleExportMembers = async (format: ExportFormat, scope: 'filtered' | 'all') => {
+    const targetRows = scope === 'filtered' ? filteredDirectory : activeRecords
+    if (targetRows.length === 0) {
+      throw new Error('Tidak ada anggota pada cakupan yang dipilih.')
+    }
+
+    const fileName = buildExportFileName('Daftar_Anggota', format, '2026-2027')
+    const columns: ExportColumn<(typeof targetRows)[number]>[] = [
+      { header: 'Nama Lengkap', accessor: (m) => m.full_name },
+      { header: 'Peran', accessor: (m) => m.role },
+      { header: 'Jabatan', accessor: (m) => m.position_label || '-' },
+      { header: 'Divisi', accessor: (m) => m.division || '-' },
+      { header: 'Status Akademik', accessor: (m) => ACADEMIC_STATUS_LABELS[m.academic_status] || m.academic_status },
+      { header: 'Program Studi', accessor: (m) => m.study_program || '-' },
+      { header: 'Universitas', accessor: (m) => m.university || '-' },
+      { header: 'Status Aktif', accessor: (m) => (m.is_active ? 'Aktif' : 'Nonaktif') },
+    ]
+
+    const payload = {
+      fileName,
+      title: 'Daftar Resmi Anggota & DPL KKN',
+      subtitle: 'Struktur tim operasional KKN Desa Pringgasela Selatan',
+      periodLabel: 'Periode 2026–2027',
+      scopeLabel: scope === 'filtered' ? 'Anggota Terfilter' : 'Semua Anggota Aktif',
+      columns,
+      rows: targetRows,
+    }
+
+    if (format === 'csv') exportToCsv(payload)
+    else if (format === 'pdf') exportToPdf(payload)
+    else await exportToDocx(payload)
+  }
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -414,6 +456,12 @@ export const MembersPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <ExportMenuButton
+            onExport={handleExportMembers}
+            hasActiveFilter={hasActiveFilters}
+            filteredCount={filteredDirectory.length}
+            totalCount={activeRecords.length}
+          />
           <Button
             size="sm"
             variant="outline"

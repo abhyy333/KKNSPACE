@@ -26,6 +26,15 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { ExportMenuButton } from '@/components/common/ExportMenuButton'
+import {
+  buildExportFileName,
+  exportToCsv,
+  exportToDocx,
+  exportToPdf,
+  type ExportColumn,
+  type ExportFormat,
+} from '@/services/globalExportService'
 import { useToast } from '@/components/ui/toast'
 import { useAuth } from '@/hooks/useAuth'
 import { supabase } from '@/lib/supabase'
@@ -275,51 +284,68 @@ export const FinancePage: React.FC = () => {
     return getFinanceTransactionAuditStatus(tx, summary.reversedTargetIds)
   }
 
-  const handleExportFinanceCSV = () => {
-    if (transactions.length === 0) {
-      toast({ title: 'Tidak Ada Transaksi untuk Diekspor', variant: 'error' })
-      return
+  const handleExportFinance = async (format: ExportFormat, scope: 'filtered' | 'all') => {
+    const targetRows = scope === 'filtered' ? filteredTransactions : transactions
+    if (targetRows.length === 0) {
+      throw new Error('Tidak ada transaksi keuangan pada cakupan yang dipilih.')
     }
 
-    const headers = [
-      'ID Transaksi',
-      'Tanggal',
-      'Jenis (Pemasukan/Pengeluaran)',
-      'Kategori',
-      'Nominal (Rp)',
-      'Deskripsi',
-      'Pencatat',
-      'Status Audit',
-    ]
-    const rows = transactions.map((tx) => [
-      tx.id,
-      tx.transaction_date,
-      tx.type === 'income' ? 'Pemasukan' : 'Pengeluaran',
-      `"${((tx.category_id ? categoryById.get(tx.category_id)?.name : null) || tx.category_name_snapshot || 'Tanpa Kategori').replace(/"/g, '""')}"`,
-      tx.amount,
-      `"${(tx.description || '').replace(/"/g, '""')}"`,
-      `"${(membersById[tx.recorded_by]?.full_name || '-').replace(/"/g, '""')}"`,
-      summary.reversedTargetIds.has(tx.id)
-        ? 'Dibatalkan'
-        : tx.reversal_of_transaction_id
-        ? 'Pembalik'
-        : 'Tercatat',
-    ])
+    const periodSlug = monthFilter !== 'all' ? monthFilter : new Date().toISOString().slice(0, 10)
+    const fileName = buildExportFileName('Keuangan', format, periodSlug)
+    const scopeLabel = scope === 'filtered' ? 'Data Terfilter' : 'Semua Data Buku Kas'
 
-    const csvContent = [headers.join(','), ...rows.map((e) => e.join(','))].join('\n')
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.setAttribute(
-      'download',
-      `Buku_Kas_KKN_Pringgasela_Selatan_${new Date().toISOString().split('T')[0]}.csv`
-    )
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    URL.revokeObjectURL(url)
-    toast({ title: 'Buku Kas Berhasil Diekspor ke CSV', variant: 'success' })
+    const columns: ExportColumn<FinanceTransaction>[] = [
+      { header: 'Tanggal', accessor: (tx) => tx.transaction_date },
+      {
+        header: 'Jenis',
+        accessor: (tx) => (tx.type === 'income' ? 'Pemasukan' : 'Pengeluaran'),
+      },
+      {
+        header: 'Kategori',
+        accessor: (tx) =>
+          (tx.category_id ? categoryById.get(tx.category_id)?.name : null) ||
+          tx.category_name_snapshot ||
+          'Tanpa Kategori',
+      },
+      {
+        header: format === 'csv' ? 'Nominal (Angka)' : 'Nominal',
+        accessor: (tx) => (format === 'csv' ? tx.amount : formatRupiah(tx.amount)),
+        align: 'right',
+      },
+      { header: 'Deskripsi', accessor: (tx) => tx.description || '-' },
+      {
+        header: 'Pencatat',
+        accessor: (tx) => membersById[tx.recorded_by]?.full_name || '-',
+      },
+      {
+        header: 'Status Audit',
+        accessor: (tx) =>
+          summary.reversedTargetIds.has(tx.id)
+            ? 'Dibatalkan'
+            : tx.reversal_of_transaction_id
+              ? 'Pembalik'
+              : 'Tercatat',
+      },
+    ]
+
+    const exportPayload = {
+      fileName,
+      title: 'Laporan Keuangan Buku Kas KKN',
+      subtitle: 'Rekapitulasi pemasukan, pengeluaran, dan status audit transaksi',
+      periodLabel: monthFilter !== 'all' ? monthFilter : 'Semua Periode',
+      scopeLabel,
+      columns,
+      rows: targetRows,
+      summaryPairs: [
+        { label: 'Total Pemasukan', value: formatRupiah(summary.allTimeIncome) },
+        { label: 'Total Pengeluaran', value: formatRupiah(summary.allTimeExpense) },
+        { label: 'Saldo Kas Aktual', value: formatRupiah(summary.cashBalance) },
+      ],
+    }
+
+    if (format === 'csv') exportToCsv(exportPayload)
+    else if (format === 'pdf') exportToPdf(exportPayload)
+    else await exportToDocx(exportPayload)
   }
 
   return (
@@ -353,16 +379,12 @@ export const FinancePage: React.FC = () => {
             </Badge>
           </div>
 
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleExportFinanceCSV}
-            className="text-xs gap-1.5 border-warm-300 bg-white hover:bg-warm-50 text-charcoal"
-          >
-            <Download className="h-3.5 w-3.5 text-sage-700" />
-            <span>Ekspor CSV</span>
-          </Button>
+          <ExportMenuButton
+            onExport={handleExportFinance}
+            hasActiveFilter={hasActiveFilters}
+            filteredCount={filteredTransactions.length}
+            totalCount={transactions.length}
+          />
 
           {canRequestReset && (
             <Button

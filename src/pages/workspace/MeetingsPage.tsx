@@ -29,6 +29,15 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Modal, ConfirmDialog } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
+import { ExportMenuButton } from '@/components/common/ExportMenuButton'
+import {
+  buildExportFileName,
+  exportToCsv,
+  exportToDocx,
+  exportToPdf,
+  type ExportColumn,
+  type ExportFormat,
+} from '@/services/globalExportService'
 import type {
   Meeting,
   MeetingStatus,
@@ -833,6 +842,35 @@ export const MeetingsPage: React.FC = () => {
   const upcomingCount = meetings.filter((m) => m.status === 'planned').length
   const completedCount = meetings.filter((m) => m.status === 'completed').length
 
+  const handleExportMeetings = async (format: ExportFormat) => {
+    if (meetings.length === 0) {
+      throw new Error('Tidak ada data rapat dan notulensi untuk diekspor.')
+    }
+
+    const fileName = buildExportFileName('Rapat_Notulensi', format, new Date().toISOString().slice(0, 10))
+    const columns: ExportColumn<Meeting>[] = [
+      { header: 'Tanggal', accessor: (m) => m.meeting_date },
+      { header: 'Judul Rapat', accessor: (m) => m.title },
+      { header: 'Waktu', accessor: (m) => m.end_time ? `${m.meeting_date.slice(11, 16) || '-'} - ${m.end_time}` : (m.meeting_date.slice(11, 16) || '-') },
+      { header: 'Lokasi', accessor: (m) => m.location || '-' },
+      { header: 'Status', accessor: (m) => STATUS_BADGES[m.status]?.label || m.status },
+      { header: 'Catatan / Agenda', accessor: (m) => m.description || '-' },
+    ]
+
+    const payload = {
+      fileName,
+      title: 'Rekapitulasi Rapat & Notulensi Kelompok KKN',
+      subtitle: 'Daftar agenda musyawarah, jadwal, lokasi, dan status pelaksanaan',
+      scopeLabel: 'Semua Rapat Tercatat',
+      columns,
+      rows: meetings,
+    }
+
+    if (format === 'csv') exportToCsv(payload)
+    else if (format === 'pdf') exportToPdf(payload)
+    else await exportToDocx(payload)
+  }
+
   return (
     <div className="space-y-6">
       {/* Page Header */}
@@ -852,7 +890,8 @@ export const MeetingsPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+        <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
+          <ExportMenuButton onExport={handleExportMeetings} />
           <Button
             size="sm"
             variant="outline"

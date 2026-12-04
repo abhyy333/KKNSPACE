@@ -2,7 +2,7 @@ import React, { Suspense } from 'react'
 import { createBrowserRouter, Navigate } from 'react-router-dom'
 import { Loader2 } from 'lucide-react'
 import { PublicLayout } from '@/components/layout/PublicLayout'
-import { WorkspaceGuard } from '@/components/auth/WorkspaceGuard'
+import { WorkspaceGuard, NonDplGuard } from '@/components/auth/WorkspaceGuard'
 import { SuperAdminGuard } from '@/components/auth/SuperAdminGuard'
 import { BrandedRouteError } from '@/components/ui/BrandedRouteError'
 import { lazyWithRetry } from '@/lib/lazyWithRetry'
@@ -303,8 +303,8 @@ export const router = createBrowserRouter([
       { path: 'agenda', element: withSuspense(<AgendaPage />) },
       { path: 'programs', element: withSuspense(<ProgramsWorkspacePage />) },
       { path: 'tasks', element: withSuspense(<TasksPage />) },
-      { path: 'meetings', element: withSuspense(<MeetingsPage />) },
-      { path: 'finance', element: withSuspense(<FinancePage />) },
+      { path: 'meetings', element: <NonDplGuard>{withSuspense(<MeetingsPage />)}</NonDplGuard> },
+      { path: 'finance', element: <NonDplGuard>{withSuspense(<FinancePage />)}</NonDplGuard> },
       { path: 'inventory', element: withSuspense(<InventoryPage />) },
       { path: 'surveys', element: withSuspense(<SurveysPage />) },
       { path: 'risks', element: <Navigate to="/workspace" replace /> },
@@ -315,11 +315,11 @@ export const router = createBrowserRouter([
       { path: 'stakeholders', element: <Navigate to="/workspace/contacts" replace /> },
       { path: 'documentation', element: withSuspense(<DocumentationWorkspacePage />) },
       { path: 'documents', element: withSuspense(<DocumentsPage />) },
-      { path: 'final-report', element: withSuspense(<FinalReportPage />) },
+      { path: 'final-report', element: <NonDplGuard>{withSuspense(<FinalReportPage />)}</NonDplGuard> },
       { path: 'report', element: <Navigate to="/workspace/final-report" replace /> },
       { path: 'members', element: withSuspense(<MembersPage />) },
       { path: 'profile', element: withSuspense(<ProfilePage />) },
-      { path: 'settings', element: withSuspense(<SettingsPage />) },
+      { path: 'settings', element: <NonDplGuard>{withSuspense(<SettingsPage />)}</NonDplGuard> },
     ],
   },
 

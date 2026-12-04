@@ -10,6 +10,15 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ConfirmDialog, Modal } from '@/components/ui/dialog'
 import { ProgramDetailModal } from '@/components/programs/ProgramDetailModal'
+import { ExportMenuButton } from '@/components/common/ExportMenuButton'
+import {
+  buildExportFileName,
+  exportToCsv,
+  exportToDocx,
+  exportToPdf,
+  type ExportColumn,
+  type ExportFormat,
+} from '@/services/globalExportService'
 import { useToast } from '@/components/ui/toast'
 import { useAuth } from '@/hooks/useAuth'
 import { supabase } from '@/lib/supabase'
@@ -52,7 +61,6 @@ import {
   Trash2,
   UserPlus,
   Users,
-  Download,
   Wallet,
 } from 'lucide-react'
 
@@ -519,60 +527,58 @@ export const ProgramsWorkspacePage: React.FC = () => {
     assignmentsByProgram,
   ])
 
-  const handleExportCSV = () => {
-    const list = bundle?.programs ?? []
-    if (list.length === 0) {
-      toast({ title: 'Tidak ada data program kerja untuk diekspor', variant: 'warning' })
-      return
+  const handleExportPrograms = async (format: ExportFormat, scope: 'filtered' | 'all') => {
+    const allList = bundle?.programs ?? []
+    const targetRows = scope === 'filtered' ? filteredPrograms : allList
+    if (targetRows.length === 0) {
+      throw new Error('Tidak ada data program kerja pada cakupan yang dipilih.')
     }
 
-    const headers = [
-      'No',
-      'Judul Program Kerja',
-      'Deskripsi',
-      'Status Operasional',
-      'Status Publikasi Portal',
-      'Tanggal Mulai',
-      'Tanggal Selesai',
-      'Penanggung Jawab (PJ)',
-      'Total Tugas Terkait',
-      'Tugas Selesai',
-      'Persentase Progres',
+    const fileName = buildExportFileName('Program_Kerja', format, '2026-2027')
+    const columns: ExportColumn<WorkProgram>[] = [
+      { header: 'Judul Program Kerja', accessor: (p) => p.title },
+      { header: 'Kategori', accessor: (p) => p.category || '-' },
+      { header: 'Status', accessor: (p) => PROGRAM_STATUS_META[p.status]?.label || p.status },
+      { header: 'Publikasi', accessor: (p) => PUBLICATION_META[p.publication_status]?.label || p.publication_status },
+      { header: 'Mulai', accessor: (p) => p.start_date || '-' },
+      { header: 'Selesai', accessor: (p) => p.end_date || '-' },
+      {
+        header: 'Penanggung Jawab',
+        accessor: (p) =>
+          (assignmentsByProgram.get(p.id) ?? [])
+            .map((a) => a.member?.full_name || 'Anggota')
+            .join('; ') || 'Belum Ditentukan',
+      },
+      {
+        header: format === 'csv' ? 'Anggaran Rencana (Angka)' : 'Anggaran Rencana',
+        accessor: (p) => (format === 'csv' ? p.planned_budget ?? 0 : formatRupiah(p.planned_budget ?? 0)),
+        align: 'right',
+      },
+      {
+        header: 'Progres (%)',
+        accessor: (p) => {
+          const ms = allMilestones.filter((m) => m.program_id === p.id)
+          const metrics = computeProgramProgress(p, ms, getLocalDateKey('Asia/Makassar'))
+          return format === 'csv' ? metrics.effectivePercent : `${metrics.effectivePercent}%`
+        },
+        align: 'right',
+      },
+      { header: 'Hasil Aktual', accessor: (p) => p.actual_result || '-' },
     ]
 
-    const rows = list.map((prog, idx) => {
-      const stats = taskStatsByProgram.get(prog.id) ?? { total: 0, done: 0 }
-      const pct = stats.total > 0 ? Math.round((stats.done / stats.total) * 100) : 0
-      const assigned = assignmentsByProgram.get(prog.id) ?? []
-      const pjNames = assigned.map((a) => a.member?.full_name || 'Anggota').join('; ') || 'Belum Ditentukan'
+    const payload = {
+      fileName,
+      title: 'Laporan Program Kerja & Monitoring KKN',
+      subtitle: 'Rekapitulasi rencana, penanggung jawab, milestone, anggaran, dan hasil aktual',
+      periodLabel: 'Periode 2026–2027',
+      scopeLabel: scope === 'filtered' ? 'Program Terfilter' : 'Semua Program Kerja',
+      columns,
+      rows: targetRows,
+    }
 
-      return [
-        String(idx + 1),
-        `"${prog.title.replace(/"/g, '""')}"`,
-        `"${(prog.description ?? '').replace(/"/g, '""')}"`,
-        PROGRAM_STATUS_META[prog.status]?.label || prog.status,
-        PUBLICATION_META[prog.publication_status]?.label || prog.publication_status,
-        prog.start_date || '-',
-        prog.end_date || '-',
-        `"${pjNames.replace(/"/g, '""')}"`,
-        String(stats.total),
-        String(stats.done),
-        `${pct}%`,
-      ]
-    })
-
-    const csvContent = '\uFEFF' + [headers.join(','), ...rows.map((row) => row.join(','))].join('\n')
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.setAttribute('download', `program-kerja-kkn-pringgasela-selatan-${new Date().toISOString().slice(0, 10)}.csv`)
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    URL.revokeObjectURL(url)
-
-    toast({ title: 'Ekspor Program Kerja Berhasil', variant: 'success' })
+    if (format === 'csv') exportToCsv(payload)
+    else if (format === 'pdf') exportToPdf(payload)
+    else await exportToDocx(payload)
   }
 
   return (
@@ -588,17 +594,13 @@ export const ProgramsWorkspacePage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={handleExportCSV}
-            className="text-xs gap-1.5"
-            title="Ekspor CSV Program Kerja"
-          >
-            <Download className="h-3.5 w-3.5" />
-            <span>Ekspor CSV</span>
-          </Button>
+        <div className="flex items-center gap-2 flex-wrap">
+          <ExportMenuButton
+            onExport={handleExportPrograms}
+            hasActiveFilter={Boolean(searchTerm.trim() || statusFilter !== 'all')}
+            filteredCount={filteredPrograms.length}
+            totalCount={(bundle?.programs ?? []).length}
+          />
 
           <Button
             size="sm"

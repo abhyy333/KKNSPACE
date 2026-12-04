@@ -8,6 +8,15 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ConfirmDialog, Modal } from '@/components/ui/dialog'
 import { DocumentPreviewModal, type PreviewableDocument } from '@/components/common/DocumentPreviewModal'
+import { ExportMenuButton } from '@/components/common/ExportMenuButton'
+import {
+  buildExportFileName,
+  exportToCsv,
+  exportToDocx,
+  exportToPdf,
+  type ExportColumn,
+  type ExportFormat,
+} from '@/services/globalExportService'
 import { useToast } from '@/components/ui/toast'
 import { useAuth } from '@/hooks/useAuth'
 import { fetchOfficialKknMembers, fetchWorkspaceMembers } from '@/services/dashboardApi'
@@ -530,6 +539,47 @@ export const DocumentationWorkspacePage: React.FC = () => {
     }
   }
 
+  const handleExportDocs = async (format: ExportFormat, scope: 'filtered' | 'all') => {
+    const targetRows = scope === 'filtered' ? filteredActivities : await fetchDailyActivities()
+    if (targetRows.length === 0) {
+      throw new Error('Tidak ada dokumentasi kegiatan pada cakupan yang dipilih.')
+    }
+
+    const periodSlug = scope === 'filtered' && !hasCrossMonthFilter ? activeMonthKey : '2026-2027'
+    const fileName = buildExportFileName('Rekap_Dokumentasi', format, periodSlug)
+    const columns: ExportColumn<ActivityDocumentation>[] = [
+      { header: 'Tanggal', accessor: (d) => d.activity_date },
+      {
+        header: 'Hari KKN',
+        accessor: (d) => {
+          const n = computeKknDayNumber(d.activity_date, kknStartDate)
+          return n !== null && n >= 1 ? `Hari ${n}` : n !== null ? `Pra-KKN (H${n})` : '-'
+        },
+      },
+      { header: 'Judul Kegiatan', accessor: (d) => d.title },
+      { header: 'Kategori', accessor: (d) => d.source_category_label || CATEGORY_LABELS[d.category] || d.category },
+      { header: 'Lokasi', accessor: (d) => d.location_name },
+      { header: 'Penanggung Jawab', accessor: (d) => (d.pic_user_id ? memberMap.get(d.pic_user_id)?.full_name : null) || '-' },
+      { header: 'Publikasi', accessor: (d) => PUB_META[d.publication_status].label },
+      { header: 'Jumlah Media', accessor: (d) => d.photos?.length ?? 0, align: 'right' },
+      { header: 'Deskripsi', accessor: (d) => d.description },
+    ]
+
+    const payload = {
+      fileName,
+      title: 'Rekapitulasi Dokumentasi Kegiatan KKN',
+      subtitle: 'Catatan kegiatan harian, lokasi, penanggung jawab, dan jumlah lampiran media',
+      periodLabel: scope === 'filtered' ? formatMonthYearIndonesian(activeMonth.year, activeMonth.month) : 'Semua Periode',
+      scopeLabel: scope === 'filtered' ? 'Bulan / Filter Aktif' : 'Semua Dokumentasi',
+      columns,
+      rows: targetRows,
+    }
+
+    if (format === 'csv') exportToCsv(payload)
+    else if (format === 'pdf') exportToPdf(payload)
+    else await exportToDocx(payload)
+  }
+
   return (
     <div className="space-y-6">
       {/* Page Header */}
@@ -548,6 +598,11 @@ export const DocumentationWorkspacePage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <ExportMenuButton
+            onExport={handleExportDocs}
+            hasActiveFilter={true}
+            filteredCount={filteredActivities.length}
+          />
           <Button
             size="sm"
             variant="outline"

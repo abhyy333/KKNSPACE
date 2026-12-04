@@ -8,6 +8,15 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ConfirmDialog, Modal } from '@/components/ui/dialog'
+import { ExportMenuButton } from '@/components/common/ExportMenuButton'
+import {
+  buildExportFileName,
+  exportToCsv,
+  exportToDocx,
+  exportToPdf,
+  type ExportColumn,
+  type ExportFormat,
+} from '@/services/globalExportService'
 import { useToast } from '@/components/ui/toast'
 import { useAuth } from '@/hooks/useAuth'
 import { fetchOfficialKknMembers, getLocalDateKey } from '@/services/dashboardApi'
@@ -31,7 +40,6 @@ import {
   RefreshCw,
   Trash2,
   Users,
-  Download,
 } from 'lucide-react'
 
 const TASK_STATUS_META: Record<
@@ -300,56 +308,43 @@ export const TasksPage: React.FC = () => {
     })
   }, [bundle?.tasks, statusFilter, onlyMine, currentUserId, assigneesByTask])
 
-  const handleExportTasksCSV = () => {
-    const list = bundle?.tasks ?? []
-    if (list.length === 0) {
-      toast({ title: 'Tidak Ada Tugas untuk Diekspor', variant: 'error' })
-      return
+  const handleExportTasks = async (format: ExportFormat, scope: 'filtered' | 'all') => {
+    const allList = bundle?.tasks ?? []
+    const targetRows = scope === 'filtered' ? filteredTasks : allList
+    if (targetRows.length === 0) {
+      throw new Error('Tidak ada tugas pada cakupan yang dipilih.')
     }
 
-    const headers = [
-      'ID',
-      'Judul Tugas',
-      'Deskripsi',
-      'Status',
-      'Tenggat Waktu',
-      'Program Kerja Terkait',
-      'Anggota Tertugas (PIC)',
-      'Tanggal Dibuat',
+    const fileName = buildExportFileName('Tugas_Tim', format, new Date().toISOString().slice(0, 10))
+    const columns: ExportColumn<TaskItem>[] = [
+      { header: 'Judul Tugas', accessor: (t) => t.title },
+      { header: 'Deskripsi', accessor: (t) => t.description || '-' },
+      { header: 'Status', accessor: (t) => t.status },
+      { header: 'Tenggat Waktu', accessor: (t) => t.due_date || '-' },
+      {
+        header: 'Program Kerja',
+        accessor: (t) =>
+          (t.program_id ? (bundle?.programs ?? []).find((p) => p.id === t.program_id)?.title : null) || '-',
+      },
+      {
+        header: 'Anggota Tertugas',
+        accessor: (t) => (assigneesByTask.get(t.id) ?? []).map((a) => a.full_name).join(', ') || '-',
+      },
+      { header: 'Tanggal Dibuat', accessor: (t) => (t.created_at ? t.created_at.slice(0, 10) : '-') },
     ]
-    const rows = list.map((t) => {
-      const assignees = assigneesByTask.get(t.id) ?? []
-      const assigneeNames = assignees.map((a) => a.full_name).join(', ')
-      const programTitle = t.program_id
-        ? (bundle?.programs ?? []).find((p) => p.id === t.program_id)?.title || '-'
-        : '-'
 
-      return [
-        t.id,
-        `"${(t.title || '').replace(/"/g, '""')}"`,
-        `"${(t.description || '').replace(/"/g, '""')}"`,
-        t.status,
-        t.due_date || '-',
-        `"${programTitle.replace(/"/g, '""')}"`,
-        `"${assigneeNames.replace(/"/g, '""')}"`,
-        t.created_at ? new Date(t.created_at).toLocaleDateString('id-ID') : '-',
-      ]
-    })
+    const payload = {
+      fileName,
+      title: 'Daftar Tugas Operasional Tim KKN',
+      subtitle: 'Pembagian tugas, tenggat waktu, keterkaitan program kerja, dan status pengerjaan',
+      scopeLabel: scope === 'filtered' ? 'Tugas Terfilter' : 'Semua Tugas',
+      columns,
+      rows: targetRows,
+    }
 
-    const csvContent = [headers.join(','), ...rows.map((e) => e.join(','))].join('\n')
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.setAttribute(
-      'download',
-      `Tugas_Tim_KKN_Pringgasela_Selatan_${new Date().toISOString().split('T')[0]}.csv`
-    )
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    URL.revokeObjectURL(url)
-    toast({ title: 'Daftar Tugas Berhasil Diekspor ke CSV', variant: 'success' })
+    if (format === 'csv') exportToCsv(payload)
+    else if (format === 'pdf') exportToPdf(payload)
+    else await exportToDocx(payload)
   }
 
   return (
@@ -364,16 +359,13 @@ export const TasksPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={handleExportTasksCSV}
-            className="text-xs gap-1.5 border-warm-300 bg-white hover:bg-warm-50 text-charcoal"
-          >
-            <Download className="h-3.5 w-3.5 text-sage-700" />
-            <span>Ekspor CSV</span>
-          </Button>
+        <div className="flex items-center gap-2 flex-wrap">
+          <ExportMenuButton
+            onExport={handleExportTasks}
+            hasActiveFilter={Boolean(statusFilter !== 'all' || onlyMine)}
+            filteredCount={filteredTasks.length}
+            totalCount={(bundle?.tasks ?? []).length}
+          />
 
           <Button
             size="sm"

@@ -9,6 +9,15 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ConfirmDialog, Modal } from '@/components/ui/dialog'
+import { ExportMenuButton } from '@/components/common/ExportMenuButton'
+import {
+  buildExportFileName,
+  exportToCsv,
+  exportToDocx,
+  exportToPdf,
+  type ExportColumn,
+  type ExportFormat,
+} from '@/services/globalExportService'
 import { useToast } from '@/components/ui/toast'
 import { useAuth } from '@/hooks/useAuth'
 import { supabase } from '@/lib/supabase'
@@ -460,6 +469,37 @@ export const AgendaPage: React.FC = () => {
     return Array.from(groups.entries())
   }, [filteredEvents])
 
+  const handleExportAgenda = async (format: ExportFormat, scope: 'filtered' | 'all') => {
+    const targetRows = scope === 'filtered' ? filteredEvents : events
+    if (targetRows.length === 0) {
+      throw new Error('Tidak ada agenda kegiatan pada cakupan yang dipilih.')
+    }
+
+    const fileName = buildExportFileName('Agenda_Kegiatan', format, new Date().toISOString().slice(0, 10))
+    const columns: ExportColumn<CalendarEvent>[] = [
+      { header: 'Tanggal Mulai', accessor: (e) => e.start_at.slice(0, 10) },
+      { header: 'Judul Agenda', accessor: (e) => e.title },
+      { header: 'Kategori', accessor: (e) => e.category || '-' },
+      { header: 'Divisi', accessor: (e) => e.responsible_division || '-' },
+      { header: 'Lokasi', accessor: (e) => e.location || '-' },
+      { header: 'Status', accessor: (e) => e.execution_status || '-' },
+      { header: 'Publikasi', accessor: (e) => e.publication_status || '-' },
+    ]
+
+    const payload = {
+      fileName,
+      title: 'Rekapitulasi Agenda & Jadwal Kegiatan KKN',
+      subtitle: 'Jadwal kegiatan tim posko, divisi, lokasi, dan status pelaksanaan',
+      scopeLabel: scope === 'filtered' ? 'Agenda Terfilter' : 'Semua Agenda',
+      columns,
+      rows: targetRows,
+    }
+
+    if (format === 'csv') exportToCsv(payload)
+    else if (format === 'pdf') exportToPdf(payload)
+    else await exportToDocx(payload)
+  }
+
   return (
     <div className="space-y-6">
       {/* Top Header */}
@@ -503,7 +543,13 @@ export const AgendaPage: React.FC = () => {
             </Button>
           </Link>
 
-          {/* Tertiary: Segarkan */}
+          {/* Tertiary: Segarkan & Ekspor */}
+          <ExportMenuButton
+            onExport={handleExportAgenda}
+            hasActiveFilter={Boolean(searchTerm.trim() || selectedCategory !== 'all' || selectedDivision !== 'all' || filterTab !== 'upcoming')}
+            filteredCount={filteredEvents.length}
+            totalCount={events.length}
+          />
           <Button
             size="sm"
             variant="outline"

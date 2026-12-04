@@ -136,10 +136,21 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
         {/* Navigation list */}
         <div className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
           {WORKSPACE_NAV.map((section) => {
-            const canManageSponsors = isSuperAdmin || rawRole === 'ketua' || rawRole === 'sekretaris'
+            const isDplOnly = !isSuperAdmin && rawRole === 'dpl'
+            const canViewSponsors =
+              isSuperAdmin || rawRole === 'ketua' || rawRole === 'sekretaris' || rawRole === 'dpl'
+            const dplHiddenPaths = new Set([
+              '/workspace/finance',
+              '/workspace/meetings',
+              '/workspace/settings',
+              '/workspace/final-report',
+            ])
             const visibleItems = section.items.filter((item) => {
               if (item.href === '/workspace/sponsors') {
-                return canManageSponsors
+                return canViewSponsors
+              }
+              if (isDplOnly && dplHiddenPaths.has(item.href)) {
+                return false
               }
               return true
             })

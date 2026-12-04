@@ -21,6 +21,16 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Modal, ConfirmDialog } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
+import { ExportMenuButton } from '@/components/common/ExportMenuButton'
+import { QuickSearchQrModal } from '@/components/inventory/QuickSearchQrModal'
+import {
+  buildExportFileName,
+  exportToCsv,
+  exportToDocx,
+  exportToPdf,
+  type ExportColumn,
+  type ExportFormat,
+} from '@/services/globalExportService'
 import { InventoryPhotoGalleryModal } from '@/components/workspace/InventoryPhotoGalleryModal'
 import { optimizeImageFile } from '@/lib/imageOptimization'
 import type {
@@ -426,6 +436,91 @@ export const InventoryPage: React.FC = () => {
     { key: 'activity', label: 'Riwayat Aktivitas', count: movements.length },
   ]
 
+  const handleExportInventory = async (format: ExportFormat, scope: 'filtered' | 'all') => {
+    const tabRows =
+      activeTab === 'my_items'
+        ? myItems
+        : activeTab === 'group'
+          ? groupItems
+          : activeTab === 'personal'
+            ? personalItems
+            : activeTab === 'borrowed'
+              ? borrowedItems
+              : activeTab === 'archived'
+                ? archivedItems
+                : items
+    const targetRows = scope === 'filtered' ? tabRows : items
+    if (targetRows.length === 0) {
+      throw new Error('Tidak ada data inventaris pada cakupan yang dipilih.')
+    }
+
+    const resolveOfficialOwner = (it: InventoryItem): string => {
+      if (it.owner_name?.trim()) return it.owner_name.trim()
+      if (it.owner_member_id) {
+        const matched = directoryMembers.find(
+          (m) => m.linked_user_id === it.owner_member_id || m.id === it.owner_member_id
+        )
+        if (matched?.full_name) return matched.full_name
+      }
+      if (it.ownership_type === 'GROUP_OWNED') return 'Kelompok KKN'
+      if (it.ownership_type === 'BORROWED_EXTERNAL') {
+        return it.lender_name?.trim() || 'Belum ditentukan'
+      }
+      return 'Belum ditentukan'
+    }
+
+    const resolvePersonInCharge = (it: InventoryItem): string => {
+      if (it.current_holder_name?.trim()) return it.current_holder_name.trim()
+      if (it.current_holder_id) {
+        const matched = directoryMembers.find(
+          (m) => m.linked_user_id === it.current_holder_id || m.id === it.current_holder_id
+        )
+        if (matched?.full_name) return matched.full_name
+      }
+      if (it.responsible_person?.trim()) return it.responsible_person.trim()
+      return 'Belum ditentukan'
+    }
+
+    const fileName = buildExportFileName('Inventaris', format, new Date().toISOString().slice(0, 10))
+    const columns: ExportColumn<InventoryItem>[] = [
+      { header: 'Kode Barang', accessor: (it) => it.item_code || '-' },
+      {
+        header: 'Nama Barang',
+        accessor: (it) =>
+          it.description?.trim() ? `${it.name} (${it.description.trim()})` : it.name,
+      },
+      { header: 'Kategori', accessor: (it) => it.category },
+      { header: 'Jumlah', accessor: (it) => it.quantity, align: 'right' },
+      { header: 'Satuan', accessor: (it) => it.unit },
+      { header: 'Kondisi', accessor: (it) => CONDITION_BADGES[it.condition]?.label || it.condition },
+      { header: 'Status', accessor: (it) => STATUS_META[it.item_status]?.label || it.item_status },
+      { header: 'Kepemilikan', accessor: (it) => OWNERSHIP_META[it.ownership_type]?.label || it.ownership_type },
+      { header: 'Pemilik Resmi', accessor: resolveOfficialOwner },
+      { header: 'Lokasi Terkini', accessor: (it) => it.current_location || 'Posko' },
+      { header: 'Penanggung Jawab', accessor: resolvePersonInCharge },
+    ]
+
+    const payload = {
+      fileName,
+      title: 'Laporan Inventaris & Logistik Posko KKN',
+      subtitle: 'Daftar aset kelompok, barang pribadi, pinjaman, pemilik resmi, dan penanggung jawab',
+      scopeLabel: scope === 'filtered' ? `Tab ${activeTab}` : 'Semua Barang Aktif',
+      orientation: 'landscape' as const,
+      columns,
+      rows: targetRows,
+      summaryPairs: [
+        { label: 'Total Aset Aktif', value: String(items.length) },
+        { label: 'Aset Kelompok', value: String(groupItems.length) },
+        { label: 'Milik Pribadi Anggota', value: String(personalItems.length) },
+        { label: 'Sedang Digunakan', value: String(inUseCount) },
+      ],
+    }
+
+    if (format === 'csv') exportToCsv(payload)
+    else if (format === 'pdf') exportToPdf(payload)
+    else await exportToDocx(payload)
+  }
+
   return (
     <div className="space-y-6 pb-16">
       {/* 1. Header & Top Bar */}
@@ -447,6 +542,25 @@ export const InventoryPage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          <ExportMenuButton
+            onExport={handleExportInventory}
+            hasActiveFilter={activeTab !== 'all' && activeTab !== 'activity'}
+            filteredCount={
+              activeTab === 'my_items'
+                ? myItemsCount
+                : activeTab === 'group'
+                  ? groupCount
+                  : activeTab === 'personal'
+                    ? personalCount
+                    : activeTab === 'borrowed'
+                      ? borrowedCount
+                      : activeTab === 'archived'
+                        ? archivedItems.length
+                        : totalItemsCount
+            }
+            totalCount={totalItemsCount}
+          />
+
           <Button
             size="sm"
             variant="outline"
@@ -1308,6 +1422,8 @@ export const InventoryPage: React.FC = () => {
         onClose={() => setIsQuickScanModalOpen(false)}
         items={items}
         photoUrls={itemPhotoUrls}
+        ownershipMeta={OWNERSHIP_META}
+        statusMeta={STATUS_META}
         onOpenGallery={(item) => setGalleryModalItem(item)}
       />
 
@@ -2181,117 +2297,6 @@ const QrCodeModal: React.FC<QrCodeModalProps> = ({ open, onClose, item }) => {
             <span>Cetak Stiker Label</span>
           </Button>
         </div>
-      </div>
-    </Modal>
-  )
-}
-
-// -------------------------------------------------------------
-// Sub-Modal: Quick Search / Scan QR
-// -------------------------------------------------------------
-interface QuickSearchQrModalProps {
-  open: boolean
-  onClose: () => void
-  items: InventoryItem[]
-  photoUrls: Record<string, string>
-  onOpenGallery: (item: InventoryItem) => void
-}
-
-const QuickSearchQrModal: React.FC<QuickSearchQrModalProps> = ({
-  open,
-  onClose,
-  items,
-  photoUrls,
-  onOpenGallery,
-}) => {
-  const [queryCode, setQueryCode] = useState('')
-  const [foundItem, setFoundItem] = useState<InventoryItem | null>(null)
-
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!queryCode.trim()) return
-    const match = items.find(
-      (i) => i.item_code?.toLowerCase() === queryCode.trim().toLowerCase()
-    )
-    setFoundItem(match || null)
-  }
-
-  return (
-    <Modal open={open} onClose={onClose} title="Cari / Pindai Kode QR Inventaris" maxWidthClass="max-w-md">
-      <div className="space-y-4 text-xs">
-        <form onSubmit={handleSearch} className="flex gap-2">
-          <Input
-            value={queryCode}
-            onChange={(e) => setQueryCode(e.target.value)}
-            placeholder="Masukkan kode inventaris (misal: INV-PRB-438489)"
-            className="text-xs"
-            autoFocus
-          />
-          <Button type="submit" size="sm" className="bg-sage-700 hover:bg-sage-800 text-white">
-            Cari
-          </Button>
-        </form>
-
-        {foundItem ? (
-          <div className="rounded-xl border border-sage-300 bg-white p-4 space-y-3">
-            <div className="flex items-start justify-between">
-              <div>
-                <span className="font-mono text-xs font-bold text-sage-900 bg-sage-50 px-2 py-0.5 rounded border border-sage-200">
-                  {foundItem.item_code}
-                </span>
-                <h3 className="font-serif font-bold text-charcoal text-base mt-1.5">{foundItem.name}</h3>
-              </div>
-              <span className={`text-[10px] font-semibold px-2 py-0.5 rounded border ${OWNERSHIP_META[foundItem.ownership_type].badgeClass}`}>
-                {OWNERSHIP_META[foundItem.ownership_type].label}
-              </span>
-            </div>
-
-            {/* Visual Photo Card */}
-            {foundItem.photo_file_id && photoUrls[foundItem.photo_file_id] ? (
-              <div className="relative overflow-hidden rounded-lg border border-warm-200 bg-warm-100 h-44 w-full">
-                <img
-                  src={photoUrls[foundItem.photo_file_id]}
-                  alt={foundItem.name}
-                  className="h-full w-full object-cover"
-                />
-                <div className="absolute bottom-2 right-2 bg-black/60 text-white text-[10px] px-2 py-0.5 rounded backdrop-blur-sm flex items-center gap-1">
-                  <Camera className="h-3 w-3" />
-                  <span>Foto Fisik Resmi</span>
-                </div>
-              </div>
-            ) : (
-              <div className="rounded-lg border border-dashed border-warm-200 bg-warm-50 p-3 text-center text-xs text-charcoal-muted">
-                Belum ada foto fisik terdaftar untuk barang ini.
-              </div>
-            )}
-
-            <div className="space-y-1 text-xs border-t border-warm-200 pt-2 text-charcoal">
-              <p><strong className="text-charcoal-muted">Pemilik:</strong> {foundItem.owner_name || 'Kelompok KKN'}</p>
-              <p><strong className="text-charcoal-muted">Penanggung Jawab:</strong> {foundItem.current_holder_name || foundItem.responsible_person || 'Posko'}</p>
-              <p><strong className="text-charcoal-muted">Lokasi Terkini:</strong> {foundItem.current_location}</p>
-              <p><strong className="text-charcoal-muted">Kondisi:</strong> {foundItem.condition}</p>
-              <p><strong className="text-charcoal-muted">Status:</strong> {STATUS_META[foundItem.item_status].label}</p>
-            </div>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                onOpenGallery(foundItem)
-                onClose()
-              }}
-              className="w-full text-xs gap-1.5 text-sage-900 border-sage-300 hover:bg-sage-50"
-            >
-              <Camera className="h-3.5 w-3.5 text-sage-700" />
-              <span>Buka Galeri Foto Lengkap ({foundItem.name})</span>
-            </Button>
-          </div>
-        ) : queryCode && (
-          <div className="p-4 rounded-lg bg-warm-100 text-center text-charcoal-muted">
-            Tidak ditemukan barang dengan kode &quot;{queryCode}&quot;.
-          </div>
-        )}
       </div>
     </Modal>
   )

@@ -19,6 +19,15 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
+import { ExportMenuButton } from '@/components/common/ExportMenuButton'
+import {
+  buildExportFileName,
+  exportToCsv,
+  exportToDocx,
+  exportToPdf,
+  type ExportColumn,
+  type ExportFormat,
+} from '@/services/globalExportService'
 import { SponsorLogoThumbnail } from './SponsorLogoThumbnail'
 import { SponsorFormModal } from './SponsorFormModal'
 import { SponsorCommunicationModal } from './SponsorCommunicationModal'
@@ -302,6 +311,42 @@ export const SponsorsManagementView: React.FC<SponsorsManagementViewProps> = ({ 
 
   const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Makassar' }).format(new Date())
 
+  const handleExportSponsors = async (format: ExportFormat, scope: 'filtered' | 'all') => {
+    const targetRows =
+      scope === 'filtered'
+        ? sponsorsList
+        : await fetchSponsors({ is_archived: false })
+    if (targetRows.length === 0) {
+      throw new Error('Tidak ada data sponsor atau mitra pada cakupan yang dipilih.')
+    }
+
+    const fileName = buildExportFileName('Sponsor_Mitra', format, new Date().toISOString().slice(0, 10))
+    const columns: ExportColumn<Sponsor>[] = [
+      { header: 'Nama Sponsor / Mitra', accessor: (s) => s.name },
+      { header: 'Kategori', accessor: (s) => SPONSOR_CATEGORY_LABELS[s.category] || s.category },
+      { header: 'Status Kemitraan', accessor: (s) => SPONSOR_PARTNERSHIP_STATUS_LABELS[s.partnership_status] || s.partnership_status },
+      { header: 'Kontribusi', accessor: (s) => SPONSOR_CONTRIBUTION_LABELS[s.contribution_type] || s.contribution_type },
+      { header: 'Kontak Person', accessor: (s) => s.contact_name || '-' },
+      { header: 'Telepon', accessor: (s) => s.contact_phone || '-' },
+      { header: 'Email', accessor: (s) => s.contact_email || '-' },
+      { header: 'PIC Internal', accessor: (s) => s.pic_profile?.full_name || '-' },
+      { header: 'Publikasi', accessor: (s) => SPONSOR_PUBLICATION_STATUS_LABELS[s.publication_status] || s.publication_status },
+    ]
+
+    const payload = {
+      fileName,
+      title: 'Daftar Sponsor & Mitra Kerja Sama KKN',
+      subtitle: 'Rekapitulasi pipeline prospek, mitra terkonfirmasi, dan PIC internal',
+      scopeLabel: scope === 'filtered' ? 'Daftar Terfilter' : 'Semua Sponsor & Mitra',
+      columns,
+      rows: targetRows,
+    }
+
+    if (format === 'csv') exportToCsv(payload)
+    else if (format === 'pdf') exportToPdf(payload)
+    else await exportToDocx(payload)
+  }
+
   return (
     <div className="space-y-6">
       {/* Top Header */}
@@ -326,27 +371,34 @@ export const SponsorsManagementView: React.FC<SponsorsManagementViewProps> = ({ 
         </div>
 
         {/* Global Primary Actions */}
-        {isKetuaOrSekretaris && (
-          <div className="flex items-center gap-2 shrink-0">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => handleOpenAdd('prospek')}
-              className="text-xs gap-1.5"
-            >
-              <Plus className="h-3.5 w-3.5 text-forest" />
-              <span>Calon Sponsor</span>
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => handleOpenAdd('dikonfirmasi')}
-              className="bg-forest hover:bg-forest/90 text-white text-xs gap-1.5 shadow-subtle"
-            >
-              <Handshake className="h-3.5 w-3.5" />
-              <span>Sponsor Resmi</span>
-            </Button>
-          </div>
-        )}
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <ExportMenuButton
+            onExport={handleExportSponsors}
+            hasActiveFilter={Boolean(search.trim() || categoryFilter !== 'all' || activeTab === 'pipeline' || activeTab === 'directory')}
+            filteredCount={sponsorsList.length}
+          />
+          {isKetuaOrSekretaris && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => handleOpenAdd('prospek')}
+                className="text-xs gap-1.5"
+              >
+                <Plus className="h-3.5 w-3.5 text-forest" />
+                <span>Calon Sponsor</span>
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => handleOpenAdd('dikonfirmasi')}
+                className="bg-forest hover:bg-forest/90 text-white text-xs gap-1.5 shadow-subtle"
+              >
+                <Handshake className="h-3.5 w-3.5" />
+                <span>Sponsor Resmi</span>
+              </Button>
+            </>
+          )}
+        </div>
       </div>
 
       {/* Simplified 4-Tab Navigation + Progressive Disclosure Sub-Switchers */}
