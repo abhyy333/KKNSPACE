@@ -10,7 +10,7 @@ import { ConfirmDialog, Modal } from '@/components/ui/dialog'
 import { DocumentPreviewModal, type PreviewableDocument } from '@/components/common/DocumentPreviewModal'
 import { useToast } from '@/components/ui/toast'
 import { useAuth } from '@/hooks/useAuth'
-import { fetchWorkspaceMembers } from '@/services/dashboardApi'
+import { fetchOfficialKknMembers, fetchWorkspaceMembers } from '@/services/dashboardApi'
 import { fetchProgramsBundle } from '@/services/programsApi'
 import { formatBytes, getPrivateFileSignedUrl } from '@/services/storageApi'
 import {
@@ -211,6 +211,12 @@ export const DocumentationWorkspacePage: React.FC = () => {
   const { data: members = [] } = useQuery({
     queryKey: ['workspace', 'members'],
     queryFn: fetchWorkspaceMembers,
+    staleTime: 60_000,
+  })
+
+  const { data: officialMembers = [] } = useQuery({
+    queryKey: ['workspace', 'official-members'],
+    queryFn: fetchOfficialKknMembers,
     staleTime: 60_000,
   })
 
@@ -639,7 +645,7 @@ export const DocumentationWorkspacePage: React.FC = () => {
                   className="w-full h-8 rounded-md border border-warm-300 bg-white px-2.5 text-xs text-charcoal"
                 >
                   <option value="">Semua Penanggung Jawab</option>
-                  {members.map((m) => (
+                  {officialMembers.map((m) => (
                     <option key={m.user_id} value={m.user_id}>
                       {m.full_name}
                     </option>
@@ -654,7 +660,7 @@ export const DocumentationWorkspacePage: React.FC = () => {
                   className="w-full h-8 rounded-md border border-warm-300 bg-white px-2.5 text-xs text-charcoal"
                 >
                   <option value="">Semua Anggota</option>
-                  {members.map((m) => (
+                  {officialMembers.map((m) => (
                     <option key={m.user_id} value={m.user_id}>
                       {m.full_name}
                     </option>
@@ -1226,8 +1232,10 @@ export const DocumentationWorkspacePage: React.FC = () => {
                 onChange={(e) => setPicUserId(e.target.value)}
                 className="w-full h-9 rounded-md border border-warm-300 bg-white px-2.5 text-xs text-charcoal"
               >
-                <option value="">Pilih penanggung jawab</option>
-                {members.map((m) => (
+                <option value="">
+                  {officialMembers.length === 0 ? 'Belum ada anggota resmi aktif' : 'Pilih penanggung jawab'}
+                </option>
+                {officialMembers.map((m) => (
                   <option key={m.user_id} value={m.user_id}>
                     {m.full_name}
                   </option>
@@ -1241,20 +1249,26 @@ export const DocumentationWorkspacePage: React.FC = () => {
               Anggota yang Terlibat ({involvedMemberIds.length} dipilih)
             </label>
             <div className="max-h-28 overflow-y-auto rounded-lg border border-warm-300 bg-warm-50/50 p-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-              {members.map((m) => (
-                <label
-                  key={m.user_id}
-                  className="inline-flex items-center gap-2 text-xs text-charcoal cursor-pointer rounded px-1.5 py-1 hover:bg-warm-100"
-                >
-                  <input
-                    type="checkbox"
-                    checked={involvedMemberIds.includes(m.user_id)}
-                    onChange={() => toggleMemberSelection(m.user_id)}
-                    className="rounded border-warm-400 text-sage-600 focus:ring-sage-500"
-                  />
-                  <span className="truncate">{m.full_name}</span>
-                </label>
-              ))}
+              {officialMembers.length === 0 ? (
+                <p className="text-xs text-warm-500 col-span-full py-1 px-1">
+                  Tidak ada anggota resmi KKN yang aktif.
+                </p>
+              ) : (
+                officialMembers.map((m) => (
+                  <label
+                    key={m.user_id}
+                    className="inline-flex items-center gap-2 text-xs text-charcoal cursor-pointer rounded px-1.5 py-1 hover:bg-warm-100"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={involvedMemberIds.includes(m.user_id)}
+                      onChange={() => toggleMemberSelection(m.user_id)}
+                      className="rounded border-warm-400 text-sage-600 focus:ring-sage-500"
+                    />
+                    <span className="truncate">{m.full_name}</span>
+                  </label>
+                ))
+              )}
             </div>
           </div>
 

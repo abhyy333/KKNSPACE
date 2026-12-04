@@ -291,33 +291,49 @@ export async function createDailyActivityWithMedia(
   const activityId = (created as ActivityDocumentation).id
   let coverFileId: string | null = null
   let coverPath: string | null = null
+  const uploadedFiles: FileObject[] = []
 
-  for (let idx = 0; idx < mediaFiles.length; idx++) {
-    const file = mediaFiles[idx]
-    const fileObj = await uploadPrivateFile(file, 'documentation')
-    const isVideo = file.type.startsWith('video/')
-    if (!coverFileId && !isVideo) {
-      coverFileId = fileObj.id
-      coverPath = fileObj.object_path
+  try {
+    for (let idx = 0; idx < mediaFiles.length; idx++) {
+      const file = mediaFiles[idx]
+      const fileObj = await uploadPrivateFile(file, 'documentation')
+      uploadedFiles.push(fileObj)
+      const isVideo = file.type.startsWith('video/')
+      if (!coverFileId && !isVideo) {
+        coverFileId = fileObj.id
+        coverPath = fileObj.object_path
+      }
+      const { error: photoErr } = await supabase.from('activity_documentation_photos').insert({
+        activity_id: activityId,
+        file_id: fileObj.id,
+        storage_path: fileObj.object_path,
+        sort_order: idx,
+        is_cover: !isVideo && coverFileId === fileObj.id,
+        media_type: isVideo ? 'video' : 'image',
+      })
+      if (photoErr) {
+        throw new Error(`Gagal menyimpan lampiran media: ${photoErr.message}`)
+      }
     }
-    const { error: photoErr } = await supabase.from('activity_documentation_photos').insert({
-      activity_id: activityId,
-      file_id: fileObj.id,
-      storage_path: fileObj.object_path,
-      sort_order: idx,
-      is_cover: !isVideo && coverFileId === fileObj.id,
-      media_type: isVideo ? 'video' : 'image',
-    })
-    if (photoErr) {
-      throw new Error(`Gagal menyimpan lampiran media: ${photoErr.message}`)
-    }
-  }
 
-  if (coverFileId) {
-    await supabase
-      .from('activity_documentations')
-      .update({ cover_photo_id: coverFileId, cover_photo_path: coverPath })
-      .eq('id', activityId)
+    if (coverFileId) {
+      await supabase
+        .from('activity_documentations')
+        .update({ cover_photo_id: coverFileId, cover_photo_path: coverPath })
+        .eq('id', activityId)
+    }
+  } catch (err) {
+    await supabase.from('activity_documentation_photos').delete().eq('activity_id', activityId)
+    await supabase.from('activity_documentations').delete().eq('id', activityId)
+    if (uploadedFiles.length > 0) {
+      const paths = uploadedFiles.map((f) => f.object_path).filter(Boolean)
+      const fileIds = uploadedFiles.map((f) => f.id)
+      if (paths.length > 0) {
+        await supabase.storage.from('kkn-private').remove(paths).catch(() => undefined)
+      }
+      await supabase.from('file_objects').delete().in('id', fileIds)
+    }
+    throw err
   }
 
   return created as ActivityDocumentation

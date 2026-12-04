@@ -147,6 +147,18 @@ export async function fetchWorkspaceMembers(): Promise<WorkspaceMemberSummary[]>
   return (data as WorkspaceMemberSummary[]) ?? []
 }
 
+export async function fetchOfficialKknMembers(): Promise<WorkspaceMemberSummary[]> {
+  const { data, error } = await supabase.rpc('get_official_kkn_members')
+
+  if (error) {
+    throw new Error(`Gagal memuat daftar anggota resmi KKN: ${error.message}`)
+  }
+
+  const rows = ((data as WorkspaceMemberSummary[]) ?? []).slice()
+  rows.sort((a, b) => a.full_name.localeCompare(b.full_name, 'id', { sensitivity: 'base' }))
+  return rows
+}
+
 export async function fetchPublishedAnnouncementsPreview(): Promise<Announcement[]> {
   const { data, error } = await supabase
     .from('announcements')
