@@ -3,7 +3,9 @@ import { Modal } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useToast } from '@/components/ui/toast'
-import { uploadPrivateFile } from '@/services/storageApi'
+import { getPrivateFileSignedUrl, uploadPrivateFile } from '@/services/storageApi'
+import { SponsorLogoEditorModal } from './SponsorLogoEditorModal'
+import { SponsorLogoThumbnail } from './SponsorLogoThumbnail'
 import {
   createSponsor,
   updateSponsor,
@@ -31,6 +33,7 @@ import {
   Loader2,
   Calendar,
   AlertCircle,
+  Eraser,
   Link as LinkIcon,
   User,
   Phone,
@@ -84,6 +87,9 @@ export const SponsorFormModal: React.FC<SponsorFormModalProps> = ({
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [existingLogoFileId, setExistingLogoFileId] = useState<string | null>(null)
+  const [logoEditorOpen, setLogoEditorOpen] = useState(false)
+  const [editorInitialFile, setEditorInitialFile] = useState<File | null>(null)
+  const [isLoadingExistingLogo, setIsLoadingExistingLogo] = useState(false)
 
   // System states
   const [teamProfiles, setTeamProfiles] = useState<Array<{ id: string; full_name: string }>>([])
@@ -173,9 +179,38 @@ export const SponsorFormModal: React.FC<SponsorFormModalProps> = ({
     }
 
     setErrorMsg(null)
+    setEditorInitialFile(file)
+    setLogoEditorOpen(true)
+    e.target.value = ''
+  }
+
+  const handleConfirmEditorFile = (file: File) => {
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl)
+    }
     setSelectedFile(file)
-    const objectUrl = URL.createObjectURL(file)
-    setPreviewUrl(objectUrl)
+    setPreviewUrl(URL.createObjectURL(file))
+  }
+
+  const handleEditExistingLogo = async () => {
+    if (!existingLogoFileId) return
+    setIsLoadingExistingLogo(true)
+    setErrorMsg(null)
+    try {
+      const signed = await getPrivateFileSignedUrl(existingLogoFileId, false)
+      const res = await fetch(signed.signedUrl)
+      if (!res.ok) throw new Error('Gagal mengunduh logo tersimpan.')
+      const blob = await res.blob()
+      const file = new File([blob], signed.fileName || 'sponsor-logo.png', {
+        type: blob.type || signed.mimeType || 'image/png',
+      })
+      setEditorInitialFile(file)
+      setLogoEditorOpen(true)
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuka editor logo.')
+    } finally {
+      setIsLoadingExistingLogo(false)
+    }
   }
 
   const handleRemoveSelectedFile = () => {
@@ -328,34 +363,72 @@ export const SponsorFormModal: React.FC<SponsorFormModalProps> = ({
                     </span>
                   </div>
                 </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleRemoveSelectedFile}
-                  className="text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 border-rose-200"
-                >
-                  <X className="h-3.5 w-3.5 mr-1" />
-                  Ganti
-                </Button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setEditorInitialFile(selectedFile)
+                      setLogoEditorOpen(true)
+                    }}
+                    className="text-xs gap-1"
+                  >
+                    <Eraser className="h-3.5 w-3.5 text-forest" />
+                    <span>Hapus Background</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleRemoveSelectedFile}
+                    className="text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 border-rose-200"
+                  >
+                    <X className="h-3.5 w-3.5 mr-1" />
+                    Ganti
+                  </Button>
+                </div>
               </div>
             ) : existingLogoFileId ? (
-              <div className="border border-warm-200 rounded-xl p-3 bg-warm-50 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-xs text-charcoal">
-                  <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold text-xs">
-                    ✓
+              <div className="border border-warm-200 rounded-xl p-3 bg-warm-50 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 text-xs text-charcoal">
+                  <SponsorLogoThumbnail
+                    fileId={existingLogoFileId}
+                    sponsorId={sponsor?.id || ''}
+                    alt={name || 'Logo sponsor'}
+                    containerClassName="w-16 h-12 bg-white border border-warm-200 rounded-lg p-1 flex items-center justify-center shrink-0"
+                  />
+                  <div>
+                    <span className="font-medium block">Logo tersimpan di sistem</span>
+                    <span className="text-[10px] text-charcoal-muted">Dapat diedit atau dihapus background-nya</span>
                   </div>
-                  <span>Logo tersimpan di sistem</span>
                 </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="text-xs"
-                >
-                  Ganti Logo
-                </Button>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleEditExistingLogo}
+                    disabled={isLoadingExistingLogo}
+                    className="text-xs gap-1"
+                  >
+                    {isLoadingExistingLogo ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Eraser className="h-3.5 w-3.5 text-forest" />
+                    )}
+                    <span>Hapus Background</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="text-xs"
+                  >
+                    Ganti Logo
+                  </Button>
+                </div>
               </div>
             ) : (
               <div
@@ -677,6 +750,13 @@ export const SponsorFormModal: React.FC<SponsorFormModalProps> = ({
           </Button>
         </div>
       </form>
+
+      <SponsorLogoEditorModal
+        open={logoEditorOpen}
+        onClose={() => setLogoEditorOpen(false)}
+        initialFile={editorInitialFile}
+        onConfirmFile={handleConfirmEditorFile}
+      />
     </Modal>
   )
 }
