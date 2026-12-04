@@ -191,7 +191,7 @@ export async function fetchInventoryItems(options?: {
   if (options?.search && options.search.trim()) {
     const term = options.search.trim()
     query = query.or(
-      `name.ilike.%${term}%,item_code.ilike.%${term}%,owner_name.ilike.%${term}%,current_holder_name.ilike.%${term}%,current_location.ilike.%${term}%`
+      `name.ilike.%${term}%,item_code.ilike.%${term}%,owner_name.ilike.%${term}%,lender_name.ilike.%${term}%,current_location.ilike.%${term}%`
     )
   }
 

@@ -799,16 +799,15 @@ export const QuickSearchQrModal: React.FC<QuickSearchQrModalProps> = ({
                 {ownershipMeta[foundItem.ownership_type]?.label || foundItem.ownership_type}
               </p>
               <p>
-                <strong className="text-charcoal-muted">Pemilik Resmi:</strong>{' '}
-                {foundItem.owner_name || 'Kelompok KKN'}
+                <strong className="text-charcoal-muted">Pemilik Barang:</strong>{' '}
+                {foundItem.owner_name ||
+                  (foundItem.ownership_type === 'GROUP_OWNED'
+                    ? 'Kelompok KKN'
+                    : foundItem.lender_name || 'Belum ditentukan')}
               </p>
               <p>
                 <strong className="text-charcoal-muted">Lokasi Terkini:</strong>{' '}
                 {foundItem.current_location}
-              </p>
-              <p>
-                <strong className="text-charcoal-muted">Penanggung Jawab:</strong>{' '}
-                {foundItem.current_holder_name || foundItem.responsible_person || 'Posko'}
               </p>
               <p>
                 <strong className="text-charcoal-muted">Jumlah &amp; Kondisi:</strong>{' '}

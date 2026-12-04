@@ -454,7 +454,7 @@ export const InventoryPage: React.FC = () => {
       throw new Error('Tidak ada data inventaris pada cakupan yang dipilih.')
     }
 
-    const resolveOfficialOwner = (it: InventoryItem): string => {
+    const resolveOwnerLabel = (it: InventoryItem): string => {
       if (it.owner_name?.trim()) return it.owner_name.trim()
       if (it.owner_member_id) {
         const matched = directoryMembers.find(
@@ -463,21 +463,9 @@ export const InventoryPage: React.FC = () => {
         if (matched?.full_name) return matched.full_name
       }
       if (it.ownership_type === 'GROUP_OWNED') return 'Kelompok KKN'
-      if (it.ownership_type === 'BORROWED_EXTERNAL') {
+      if (it.ownership_type === 'BORROWED_EXTERNAL' || it.ownership_type === 'DONATED') {
         return it.lender_name?.trim() || 'Belum ditentukan'
       }
-      return 'Belum ditentukan'
-    }
-
-    const resolvePersonInCharge = (it: InventoryItem): string => {
-      if (it.current_holder_name?.trim()) return it.current_holder_name.trim()
-      if (it.current_holder_id) {
-        const matched = directoryMembers.find(
-          (m) => m.linked_user_id === it.current_holder_id || m.id === it.current_holder_id
-        )
-        if (matched?.full_name) return matched.full_name
-      }
-      if (it.responsible_person?.trim()) return it.responsible_person.trim()
       return 'Belum ditentukan'
     }
 
@@ -495,15 +483,14 @@ export const InventoryPage: React.FC = () => {
       { header: 'Kondisi', accessor: (it) => CONDITION_BADGES[it.condition]?.label || it.condition },
       { header: 'Status', accessor: (it) => STATUS_META[it.item_status]?.label || it.item_status },
       { header: 'Kepemilikan', accessor: (it) => OWNERSHIP_META[it.ownership_type]?.label || it.ownership_type },
-      { header: 'Pemilik Resmi', accessor: resolveOfficialOwner },
+      { header: 'Pemilik Barang', accessor: resolveOwnerLabel },
       { header: 'Lokasi Terkini', accessor: (it) => it.current_location || 'Posko' },
-      { header: 'Penanggung Jawab', accessor: resolvePersonInCharge },
     ]
 
     const payload = {
       fileName,
       title: 'Laporan Inventaris & Logistik Posko KKN',
-      subtitle: 'Daftar aset kelompok, barang pribadi, pinjaman, pemilik resmi, dan penanggung jawab',
+      subtitle: 'Daftar aset kelompok, barang pribadi, pinjaman, dan pemilik barang',
       scopeLabel: scope === 'filtered' ? `Tab ${activeTab}` : 'Semua Barang Aktif',
       orientation: 'landscape' as const,
       columns,
@@ -1057,10 +1044,13 @@ export const InventoryPage: React.FC = () => {
                             <div className="flex items-center justify-between">
                               <span className="text-charcoal-muted flex items-center gap-1">
                                 <User className="h-3 w-3" />
-                                <span>Pemilik Resmi:</span>
+                                <span>Pemilik Barang:</span>
                               </span>
                               <span className="font-semibold text-charcoal truncate max-w-[150px]">
-                                {item.owner_name || (item.ownership_type === 'GROUP_OWNED' ? 'Kelompok KKN' : '-')}
+                                {item.owner_name ||
+                                  (item.ownership_type === 'GROUP_OWNED'
+                                    ? 'Kelompok KKN'
+                                    : item.lender_name || 'Belum ditentukan')}
                               </span>
                             </div>
 
@@ -1071,13 +1061,6 @@ export const InventoryPage: React.FC = () => {
                               </span>
                               <span className="font-semibold text-charcoal">
                                 {item.current_location || 'Posko'}
-                              </span>
-                            </div>
-
-                            <div className="flex items-center justify-between">
-                              <span className="text-charcoal-muted">Penanggung Jawab:</span>
-                              <span className="font-semibold text-charcoal truncate max-w-[150px]">
-                                {item.current_holder_name || item.responsible_person || 'Posko KKN'}
                               </span>
                             </div>
 
@@ -1256,7 +1239,7 @@ export const InventoryPage: React.FC = () => {
                     <CardContent className="p-4 pt-1 space-y-3">
                       <div className="space-y-1.5 text-xs">
                         <div className="flex items-center justify-between">
-                          <span className="text-charcoal-muted">Pemilik Sah:</span>
+                          <span className="text-charcoal-muted">Pemilik Barang:</span>
                           <span className="font-semibold text-charcoal">
                             {item.ownership_type === 'GROUP_OWNED' ? 'Aset Kelompok KKN' : (item.owner_name || 'Tidak Diketahui')}
                           </span>
@@ -1612,7 +1595,6 @@ const ItemFormModal: React.FC<ItemFormModalProps> = ({
   const [unit, setUnit] = useState('unit')
   const [condition, setCondition] = useState<InventoryCondition>('good')
   const [currentLocation, setCurrentLocation] = useState(LOCATION_OPTIONS[0])
-  const [currentHolderName, setCurrentHolderName] = useState('')
 
   // Specific to PERSONAL_OWNED
   const [ownerMemberId, setOwnerMemberId] = useState('')
@@ -1663,7 +1645,6 @@ const ItemFormModal: React.FC<ItemFormModalProps> = ({
       setUnit(initialData.unit || 'unit')
       setCondition(initialData.condition || 'good')
       setCurrentLocation(initialData.current_location || initialData.location || LOCATION_OPTIONS[0])
-      setCurrentHolderName(initialData.current_holder_name || initialData.responsible_person || '')
       setOwnerMemberId(initialData.owner_member_id || '')
       setOwnerName(initialData.owner_name || '')
       setPostKknPlan(initialData.post_kkn_plan || 'take_home')
@@ -1681,12 +1662,10 @@ const ItemFormModal: React.FC<ItemFormModalProps> = ({
         setOwnershipType('PERSONAL_OWNED')
         setOwnerMemberId(currentUser?.id || '')
         setOwnerName(currentMember?.full_name || 'Anggota Tim')
-        setCurrentHolderName(currentMember?.full_name || 'Anggota Tim')
       } else {
         setOwnershipType('GROUP_OWNED')
         setOwnerMemberId('')
         setOwnerName('Kelompok KKN')
-        setCurrentHolderName('Posko KKN')
       }
       setName('')
       setCategory(CATEGORY_OPTIONS[0])
@@ -1807,7 +1786,6 @@ const ItemFormModal: React.FC<ItemFormModalProps> = ({
       unit: unit.trim() || 'unit',
       condition,
       current_location: currentLocation,
-      current_holder_name: currentHolderName.trim() || determinedOwner || 'Posko KKN',
       notes: notes.trim() || undefined,
     }
 
@@ -1907,7 +1885,7 @@ const ItemFormModal: React.FC<ItemFormModalProps> = ({
             <h4 className="font-semibold text-blue-900">Data Kepemilikan Pribadi</h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="font-medium text-charcoal block mb-1">Pemilik Sah Barang *</label>
+                <label className="font-medium text-charcoal block mb-1">Pemilik Barang *</label>
                 {(!isLeaderOrAdmin && !isSuperAdmin) ? (
                   <Input
                     value={ownerName || currentMember?.full_name || 'Anggota Tim'}
@@ -1998,24 +1976,14 @@ const ItemFormModal: React.FC<ItemFormModalProps> = ({
         {ownershipType === 'DONATED' && (
           <div className="rounded-lg border border-purple-200 bg-purple-50/50 p-3 space-y-2">
             <h4 className="font-semibold text-purple-900">Data Sumber Hibah / Bantuan Sponsor</h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="font-medium text-charcoal block mb-1">Pemberi Hibah / Nama Sponsor *</label>
-                <Input
-                  value={lenderName}
-                  onChange={(e) => setLenderName(e.target.value)}
-                  placeholder="Misal: Alumni KKN / Sponsor Mandiri / Donatur Warga"
-                  required
-                />
-              </div>
-              <div>
-                <label className="font-medium text-charcoal block mb-1">Penanggung Jawab Aset</label>
-                <Input
-                  value={currentHolderName}
-                  onChange={(e) => setCurrentHolderName(e.target.value)}
-                  placeholder="Nama anggota yang bertanggung jawab"
-                />
-              </div>
+            <div>
+              <label className="font-medium text-charcoal block mb-1">Pemilik / Pemberi Hibah *</label>
+              <Input
+                value={lenderName}
+                onChange={(e) => setLenderName(e.target.value)}
+                placeholder="Misal: Alumni KKN / Sponsor Mandiri / Donatur Warga"
+                required
+              />
             </div>
           </div>
         )}
