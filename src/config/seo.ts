@@ -30,15 +30,18 @@ export type SeoRouteKey =
 export const SEO_DICTIONARY: Record<string, Record<SeoRouteKey, RouteSeoConfig>> = {
   'id-ID': {
     home: {
-      title: 'KKN Universitas Mataram di Desa Pringgasela Selatan | KKN SPACE',
-      description: 'Kenali kegiatan Kuliah Kerja Nyata mahasiswa Universitas Mataram di Desa Pringgasela Selatan, Lombok Timur. Informasi program kerja, profil desa, dokumentasi, dan perjalanan pengabdian masyarakat.',
+      title: 'KKN Pringgasela Selatan 2026–2027 | Universitas Mataram',
+      description: 'Portal resmi KKN Universitas Mataram di Desa Pringgasela Selatan, Lombok Timur. Jelajahi program kerja, kegiatan mahasiswa, dokumentasi, potensi desa, dan kolaborasi masyarakat.',
       keywords: [
+        'KKN Pringgasela',
+        'KKN Pringgasela Selatan',
         'KKN Universitas Mataram',
-        'KKN UNRAM',
-        'KKN Desa Pringgasela Selatan',
-        'KKN Lombok Timur',
-        'Program KKN Universitas Mataram',
-        'Pengabdian Masyarakat Universitas Mataram',
+        'KKN Unram 2026',
+        'KKN Unram 2027',
+        'KKN Unram 2026/2027',
+        'KKN Desa Pringgasela Selatan 2026-2027',
+        'Program Kerja KKN Pringgasela Selatan',
+        'Dokumentasi KKN Pringgasela Selatan',
       ],
     },
     villageProfile: {
@@ -430,14 +433,14 @@ export function generateGlobalWebsiteSchema() {
     '@type': 'WebSite',
     '@id': `${SITE_URL}/#website`,
     url: `${SITE_URL}/`,
-    name: 'KKN SPACE — Desa Pringgasela Selatan',
+    name: 'KKN SPACE — KKN Pringgasela Selatan 2026–2027',
     description:
-      'Platform informasi dan dokumentasi kegiatan Kuliah Kerja Nyata mahasiswa Universitas Mataram di Desa Pringgasela Selatan, Lombok Timur.',
+      'Portal resmi KKN Universitas Mataram di Desa Pringgasela Selatan, Lombok Timur periode 2026–2027.',
     inLanguage: ['id-ID'],
     publisher: {
       '@type': 'EducationalOrganization',
       '@id': `${SITE_URL}/#organization`,
-      name: 'Kelompok Mahasiswa KKN Universitas Mataram — Desa Pringgasela Selatan 2026',
+      name: 'Kelompok Mahasiswa KKN Universitas Mataram — Desa Pringgasela Selatan 2026–2027',
       url: `${SITE_URL}/`,
       logo: {
         '@type': 'ImageObject',

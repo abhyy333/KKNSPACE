@@ -179,6 +179,7 @@ export const HomePage: React.FC = () => {
     <div className="space-y-12 pb-16">
       <SeoHead
         title={seo.title}
+        exactTitle
         description={seo.description}
         canonicalPath="/"
         keywords={seo.keywords}
@@ -286,7 +287,7 @@ export const HomePage: React.FC = () => {
               <div className="mt-2 text-2xl font-serif font-semibold text-charcoal">
                 45 {t('common.days')}
               </div>
-              <p className="mt-1 text-xs text-charcoal-muted">Periode KKN 2026</p>
+              <p className="mt-1 text-xs text-charcoal-muted">Periode KKN 2026–2027</p>
             </CardContent>
           </Card>
 
@@ -607,7 +608,7 @@ export const HomePage: React.FC = () => {
               <p className="text-xs sm:text-sm text-charcoal-muted leading-relaxed">
                 Platform tata kelola dan transparansi kegiatan KKN Universitas Mataram di Desa Pringgasela Selatan.
                 Dikembangkan oleh <strong>Abdul Habir Al Majdi</strong> (Teknik Elektro UNRAM) untuk
-                mendukung manajemen program kerja, logbook digital, transparansi keuangan, dan geoportal 7 dusun.
+                mendukung manajemen program kerja, inventaris posko, dokumentasi kegiatan, dan geoportal 7 dusun.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3 shrink-0">

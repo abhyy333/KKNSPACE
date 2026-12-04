@@ -418,6 +418,26 @@ export const DocumentationDetailPage: React.FC = () => {
     { name: doc.title || 'Detail Album', url: `/dokumentasi/${slug}` },
   ]
 
+  const articleSchema = {
+    '@context': 'https://schema.org',
+    '@type': 'Article',
+    headline: doc.title || 'Dokumentasi Kegiatan KKN',
+    description: pageDesc,
+    datePublished: doc.published_at || doc.event_date || doc.created_at,
+    dateModified: doc.published_at || doc.event_date || doc.created_at,
+    mainEntityOfPage: `https://kknspace.vercel.app/dokumentasi/${slug}`,
+    author: {
+      '@type': 'EducationalOrganization',
+      '@id': 'https://kknspace.vercel.app/#organization',
+      name: 'Kelompok Mahasiswa KKN Universitas Mataram — Desa Pringgasela Selatan 2026–2027',
+    },
+    publisher: {
+      '@type': 'EducationalOrganization',
+      '@id': 'https://kknspace.vercel.app/#organization',
+      name: 'Kelompok Mahasiswa KKN Universitas Mataram — Desa Pringgasela Selatan 2026–2027',
+    },
+  }
+
   return (
     <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8 space-y-8">
       <SeoHead
@@ -425,7 +445,7 @@ export const DocumentationDetailPage: React.FC = () => {
         description={pageDesc}
         canonicalPath={`/dokumentasi/${slug}`}
         ogType="article"
-        structuredData={[generateBreadcrumbSchema(breadcrumbs)]}
+        structuredData={[generateBreadcrumbSchema(breadcrumbs), articleSchema]}
       />
       {/* ── Breadcrumb ── */}
       <nav className="flex items-center gap-1.5 text-xs text-charcoal-muted">

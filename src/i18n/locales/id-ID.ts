@@ -80,8 +80,8 @@ const idID = {
 
   publicHome: {
     badge: 'KKN TEMATIK UNIVERSITAS MATARAM 2026',
-    heroTitle: 'Transformasi Digital & Gotong Royong Desa Pringgasela Selatan',
-    heroSubtitle: 'Portal transparansi pengabdian masyarakat mahasiswa Universitas Mataram. Dokumentasi terpadu program pemberdayaan UMKM tenun Sasak, geoportal desa, dan layanan publik.',
+    heroTitle: 'KKN Universitas Mataram di Desa Pringgasela Selatan 2026–2027',
+    heroSubtitle: 'Portal resmi Kuliah Kerja Nyata (KKN) mahasiswa Universitas Mataram di Desa Pringgasela Selatan, Lombok Timur. Jelajahi program kerja, pemberdayaan UMKM tenun Sasak, dokumentasi kegiatan, dan geoportal 7 dusun.',
     ctaExplore: 'Jelajahi Program & Wilayah',
     ctaTeam: 'Daftar Tim KKN',
     meetTeam: 'Profil Tim KKN',

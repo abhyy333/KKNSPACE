@@ -12,6 +12,7 @@ import {
 
 export interface SeoHeadProps {
   title?: string
+  exactTitle?: boolean
   description?: string
   canonicalPath?: string
   ogImage?: string
@@ -51,6 +52,7 @@ function updateOrCreateLink(rel: string, href: string, attributes?: Record<strin
 
 export const SeoHead: React.FC<SeoHeadProps> = ({
   title,
+  exactTitle = false,
   description,
   canonicalPath,
   ogImage = DEFAULT_OG_IMAGE,
@@ -65,7 +67,11 @@ export const SeoHead: React.FC<SeoHeadProps> = ({
   const currentPath = canonicalPath || location.pathname
   const activePath = getLocalizedPath(currentPath, locale)
   const canonicalUrl = `${SITE_URL}${activePath === '/' ? '/' : activePath.replace(/\/$/, '')}`
-  const activeTitle = title ? (title.includes(SITE_NAME) ? title : `${title} | ${SITE_NAME}`) : `${SITE_NAME} — Desa Pringgasela Selatan`
+  const activeTitle = title
+    ? exactTitle || title.includes(SITE_NAME) || title.includes(' | ')
+      ? title
+      : `${title} | ${SITE_NAME}`
+    : `${SITE_NAME} — Desa Pringgasela Selatan`
   const activeDesc =
     description ||
     'Platform informasi dan dokumentasi kegiatan Kuliah Kerja Nyata mahasiswa Universitas Mataram di Desa Pringgasela Selatan, Lombok Timur.'

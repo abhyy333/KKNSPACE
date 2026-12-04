@@ -24,7 +24,7 @@ interface RouteTarget {
 }
 
 const PUBLIC_ROUTE_TARGETS: RouteTarget[] = [
-  { routeKey: 'home', canonicalPath: '/' },
+  { routeKey: 'home', canonicalPath: '/', includeVillagePlace: true },
   {
     routeKey: 'team',
     canonicalPath: '/tim',
@@ -165,7 +165,76 @@ function escapeHtml(str: string): string {
     .replace(/'/g, '&#39;')
 }
 
-export function runPrerender() {
+interface PublishedDocRoute {
+  slug: string
+  title: string
+  description: string
+  publishedAt: string
+}
+
+function readEnvVars(): { supabaseUrl?: string; supabaseAnonKey?: string } {
+  let supabaseUrl = process.env.VITE_SUPABASE_URL
+  let supabaseAnonKey = process.env.VITE_SUPABASE_ANON_KEY
+
+  if (!supabaseUrl || !supabaseAnonKey) {
+    for (const envName of ['.env.local', '.env']) {
+      const envPath = path.resolve(process.cwd(), envName)
+      if (!fs.existsSync(envPath)) continue
+      const raw = fs.readFileSync(envPath, 'utf-8')
+      for (const line of raw.split(/\r?\n/)) {
+        const trimmed = line.trim()
+        if (!trimmed || trimmed.startsWith('#')) continue
+        const eqIdx = trimmed.indexOf('=')
+        if (eqIdx === -1) continue
+        const key = trimmed.slice(0, eqIdx).trim()
+        const val = trimmed.slice(eqIdx + 1).trim().replace(/^['"]|['"]$/g, '')
+        if (key === 'VITE_SUPABASE_URL' && !supabaseUrl) supabaseUrl = val
+        if (key === 'VITE_SUPABASE_ANON_KEY' && !supabaseAnonKey) supabaseAnonKey = val
+      }
+    }
+  }
+
+  return { supabaseUrl, supabaseAnonKey }
+}
+
+async function fetchPublishedDocumentationRoutes(): Promise<PublishedDocRoute[]> {
+  const { supabaseUrl, supabaseAnonKey } = readEnvVars()
+  if (!supabaseUrl || !supabaseAnonKey) return []
+
+  try {
+    const endpoint = `${supabaseUrl.replace(/\/$/, '')}/rest/v1/activity_documentations?select=slug,title,short_description,published_at,activity_date,updated_at&publication_status=eq.published&order=activity_date.desc&limit=100`
+    const res = await fetch(endpoint, {
+      headers: {
+        apikey: supabaseAnonKey,
+        Authorization: `Bearer ${supabaseAnonKey}`,
+      },
+      signal: AbortSignal.timeout(5000),
+    })
+    if (!res.ok) return []
+    const rows = (await res.json()) as Array<{
+      slug?: string
+      title?: string
+      short_description?: string
+      published_at?: string
+      activity_date?: string
+      updated_at?: string
+    }>
+    return rows
+      .filter((r) => typeof r.slug === 'string' && r.slug.trim().length > 0)
+      .map((r) => ({
+        slug: r.slug!.trim(),
+        title: r.title?.trim() || 'Dokumentasi Kegiatan KKN',
+        description:
+          r.short_description?.trim() ||
+          `Dokumentasi kegiatan Kuliah Kerja Nyata Universitas Mataram di Desa Pringgasela Selatan: ${r.title?.trim() || ''}`,
+        publishedAt: r.updated_at || r.published_at || r.activity_date || new Date().toISOString(),
+      }))
+  } catch {
+    return []
+  }
+}
+
+export async function runPrerender() {
   const distDir = path.resolve(process.cwd(), 'dist')
   const baseHtmlPath = path.join(distDir, 'index.html')
 
@@ -188,9 +257,10 @@ export function runPrerender() {
         : `/${prefix}${target.canonicalPath}`
 
       const seoConfig = SEO_DICTIONARY[locale][target.routeKey]
-      const activeTitle = seoConfig.title.includes(SITE_NAME)
-        ? seoConfig.title
-        : `${seoConfig.title} | ${SITE_NAME}`
+      const activeTitle =
+        seoConfig.title.includes(SITE_NAME) || seoConfig.title.includes(' | ')
+          ? seoConfig.title
+          : `${seoConfig.title} | ${SITE_NAME}`
       const activeDesc = seoConfig.description
       const canonicalUrl = `${SITE_URL}${getCanonicalPath(target.canonicalPath)}`
 
@@ -217,12 +287,18 @@ export function runPrerender() {
 
       // Modify HTML tags
       let html = baseHtml
-      html = html.replace(/<html lang="[^"]*"/, `<html lang="id-ID"`)
+      html = html.replace(/<html lang="[^"]*"/, `<html lang="${locale}"`)
       html = html.replace(/<title>[^<]*<\/title>/, `<title>${escapeHtml(activeTitle)}</title>`)
       html = html.replace(
         /<meta name="description" content="[^"]*" \/>/,
         `<meta name="description" content="${escapeHtml(activeDesc)}" />`
       )
+      if (seoConfig.keywords && seoConfig.keywords.length > 0) {
+        html = html.replace(
+          /<meta name="keywords" content="[^"]*" \/>/,
+          `<meta name="keywords" content="${escapeHtml(seoConfig.keywords.join(', '))}" />`
+        )
+      }
       const canonicalTag = `<link rel="canonical" href="${canonicalUrl}" />`
       const canonicalBlock = hreflangTags ? `${canonicalTag}\n    ${hreflangTags}` : canonicalTag
       html = html.replace(
@@ -304,11 +380,10 @@ export function runPrerender() {
           <li>Dashboard dan koordinasi kelompok terpadu.</li>
           <li>Manajemen program kerja dan indikator capaian mingguan.</li>
           <li>Agenda posko dan kalender kegiatan masyarakat.</li>
-          <li>Digital logbook dan presensi piket posko (Duty).</li>
-          <li>Dokumentasi visual foto resolusi tinggi terhubung Supabase Storage.</li>
-          <li>Pencatatan kas dan transparansi keuangan pengabdian.</li>
-          <li>Manajemen inventaris dan peminjaman aset logistik posko.</li>
-          <li>Direktori 10 mahasiswa KKN dengan sistem hak akses bertingkat.</li>
+          <li>Jadwal piket posko dan koordinasi kegiatan lapangan.</li>
+          <li>Dokumentasi visual foto kegiatan bersama masyarakat desa.</li>
+          <li>Manajemen inventaris dan pelacakan QR aset logistik posko.</li>
+          <li>Direktori tim mahasiswa KKN Universitas Mataram dan DPL.</li>
           <li>Workspace Dosen Pembimbing Lapangan (DPL) untuk supervisi dan evaluasi.</li>
           <li>Geoportal interaktif 7 dusun dan direktori sentra tenun Sasak Pringgasela Selatan.</li>
         </ul>
@@ -348,11 +423,88 @@ export function runPrerender() {
     }
   }
 
+  const publishedDocs = await fetchPublishedDocumentationRoutes()
+  for (const docRoute of publishedDocs) {
+    const docCanonicalPath = `/dokumentasi/${docRoute.slug}`
+    const canonicalUrl = `${SITE_URL}${docCanonicalPath}`
+    const docTitle = `${docRoute.title} | ${SITE_NAME}`
+    const docSchemas = [
+      generateGlobalWebsiteSchema(),
+      generateBreadcrumbSchema([
+        { name: 'Beranda', url: '/' },
+        { name: 'Dokumentasi', url: '/dokumentasi' },
+        { name: docRoute.title, url: docCanonicalPath },
+      ]),
+      {
+        '@context': 'https://schema.org',
+        '@type': 'Article',
+        headline: docRoute.title,
+        description: docRoute.description,
+        datePublished: docRoute.publishedAt,
+        mainEntityOfPage: canonicalUrl,
+        publisher: {
+          '@type': 'EducationalOrganization',
+          '@id': `${SITE_URL}/#organization`,
+          name: 'Kelompok Mahasiswa KKN Universitas Mataram — Desa Pringgasela Selatan 2026–2027',
+        },
+      },
+    ]
+
+    let docHtml = baseHtml
+    docHtml = docHtml.replace(/<html lang="[^"]*"/, `<html lang="id-ID"`)
+    docHtml = docHtml.replace(/<title>[^<]*<\/title>/, `<title>${escapeHtml(docTitle)}</title>`)
+    docHtml = docHtml.replace(
+      /<meta name="description" content="[^"]*" \/>/,
+      `<meta name="description" content="${escapeHtml(docRoute.description)}" />`
+    )
+    docHtml = docHtml.replace(
+      /<link rel="canonical" href="[^"]*" \/>/,
+      `<link rel="canonical" href="${canonicalUrl}" />`
+    )
+    docHtml = docHtml.replace(
+      /<meta property="og:type" content="[^"]*" \/>/,
+      `<meta property="og:type" content="article" />`
+    )
+    docHtml = docHtml.replace(
+      /<meta property="og:title" content="[^"]*" \/>/,
+      `<meta property="og:title" content="${escapeHtml(docTitle)}" />`
+    )
+    docHtml = docHtml.replace(
+      /<meta property="og:description" content="[^"]*" \/>/,
+      `<meta property="og:description" content="${escapeHtml(docRoute.description)}" />`
+    )
+    docHtml = docHtml.replace(
+      /<meta property="og:url" content="[^"]*" \/>/,
+      `<meta property="og:url" content="${canonicalUrl}" />`
+    )
+    docHtml = docHtml.replace(
+      /<meta name="twitter:title" content="[^"]*" \/>/,
+      `<meta name="twitter:title" content="${escapeHtml(docTitle)}" />`
+    )
+    docHtml = docHtml.replace(
+      /<meta name="twitter:description" content="[^"]*" \/>/,
+      `<meta name="twitter:description" content="${escapeHtml(docRoute.description)}" />`
+    )
+    docHtml = docHtml.replace(
+      /<script type="application\/ld\+json">[\s\S]*?<\/script>/,
+      `<script type="application/ld+json" id="kkn-structured-data">\n    ${JSON.stringify(docSchemas, null, 2)}\n    </script>`
+    )
+    docHtml = docHtml.replace(
+      /<noscript>[\s\S]*?<\/noscript>/,
+      `<noscript><div style="padding: 2rem; font-family: sans-serif; max-width: 800px; margin: 0 auto;"><h1>${escapeHtml(docRoute.title)}</h1><p>${escapeHtml(docRoute.description)}</p><p><a href="/dokumentasi">Kembali ke Galeri Dokumentasi KKN</a></p></div></noscript>`
+    )
+
+    const docOutFile = path.join(distDir, 'dokumentasi', docRoute.slug, 'index.html')
+    fs.mkdirSync(path.dirname(docOutFile), { recursive: true })
+    fs.writeFileSync(docOutFile, docHtml, 'utf-8')
+    generatedCount++
+  }
+
   console.log(`Successfully prerendered ${generatedCount} static HTML SEO routes into dist/!`)
-  generateSitemap(distDir)
+  generateSitemap(distDir, publishedDocs)
 }
 
-export function generateSitemap(distDir: string) {
+export function generateSitemap(distDir: string, publishedDocs: PublishedDocRoute[] = []) {
   const publicDir = path.resolve(process.cwd(), 'public')
   const now = new Date().toISOString()
 
@@ -393,6 +545,17 @@ export function generateSitemap(distDir: string) {
   </url>`)
   }
 
+  for (const docRoute of publishedDocs) {
+    const canonicalUrl = `${SITE_URL}/dokumentasi/${docRoute.slug}`
+    urlBlocks.push(`  <!-- Published Activity: ${docRoute.title.replace(/--/g, '-')} -->
+  <url>
+    <loc>${canonicalUrl}</loc>
+    <lastmod>${docRoute.publishedAt}</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>`)
+  }
+
   const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
         xmlns:xhtml="http://www.w3.org/1999/xhtml">
@@ -412,7 +575,7 @@ ${urlBlocks.join('\n\n')}
     fs.copyFileSync(publicRobots, path.join(distDir, 'robots.txt'))
   }
 
-  console.log(`Successfully generated and synchronized sitemap.xml with ${PUBLIC_ROUTE_TARGETS.length} public canonical routes!`)
+  console.log(`Successfully generated and synchronized sitemap.xml with ${PUBLIC_ROUTE_TARGETS.length + publishedDocs.length} public canonical routes!`)
 }
 
-runPrerender()
+void runPrerender()
