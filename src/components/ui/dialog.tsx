@@ -109,7 +109,7 @@ export const Modal: React.FC<ModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-md p-1.5 text-charcoal-muted hover:bg-warm-200 hover:text-charcoal transition-colors shrink-0"
+              className="rounded-md min-h-9 min-w-9 flex items-center justify-center text-charcoal-muted hover:bg-warm-200 hover:text-charcoal transition-colors shrink-0"
               aria-label="Tutup dialog"
             >
               <X className="h-4 w-4" />

@@ -138,9 +138,9 @@ export const WorkspaceTopbar: React.FC<WorkspaceTopbarProps> = ({
       : 'Posko Desa (Belum Diatur)'
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 w-full max-w-full items-center justify-between border-b border-warm-300 bg-white/95 px-3 backdrop-blur-xs sm:px-6 overflow-hidden">
+    <header className="sticky top-0 z-30 flex h-16 w-full max-w-full items-center justify-between gap-3 border-b border-warm-300 bg-white/95 px-3 backdrop-blur-xs sm:px-6 overflow-hidden">
       {/* Left side: Hamburger button + Context Title */}
-      <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 max-w-[50%] sm:max-w-none">
+      <div className="flex items-center gap-1.5 sm:gap-3 flex-1 min-w-0">
         <button
           type="button"
           onClick={onToggleSidebar}
@@ -160,7 +160,7 @@ export const WorkspaceTopbar: React.FC<WorkspaceTopbarProps> = ({
       </div>
 
       {/* Right side: Global search, super admin shortcut, notifications, and profile */}
-      <div className="flex items-center gap-1 sm:gap-2 shrink-0 max-w-[50%] justify-end">
+      <div className="flex items-center gap-1 sm:gap-2 shrink-0 justify-end">
         {/* Global Search Button */}
         <button
           type="button"

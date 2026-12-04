@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase'
 import { env } from '@/lib/env'
+import { fetchOfficialKknMembers } from '@/services/dashboardApi'
 import type {
   Sponsor,
   SponsorCommunication,
@@ -854,16 +855,12 @@ export async function fetchSponsorOverviewStats(): Promise<SponsorOverviewStats>
 }
 
 export async function fetchTeamProfilesForSelect(): Promise<Array<{ id: string; full_name: string }>> {
-  const { data, error } = await supabase
-    .from('profiles')
-    .select('id, full_name')
-    .eq('is_active', true)
-    .order('full_name', { ascending: true })
-
-  if (error) {
+  try {
+    const members = await fetchOfficialKknMembers()
+    return members.map((m) => ({ id: m.user_id, full_name: m.full_name }))
+  } catch {
     return []
   }
-  return data || []
 }
 
 // ----------------- Partnership Contact Settings (Configurable CTA) -----------------

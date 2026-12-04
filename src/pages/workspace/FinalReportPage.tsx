@@ -1,9 +1,9 @@
-import React, { useMemo } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { supabase } from '@/lib/supabase'
 import { fetchGroupSettings } from '@/services/dashboardApi'
 import { fetchTeamDirectory } from '@/services/membersApi'
+import { fetchVillageProfile } from '@/services/villageApi'
 import {
   computeProgramProgress,
   fetchAllProgramMilestones,
@@ -11,40 +11,90 @@ import {
 } from '@/services/programsApi'
 import {
   computeKknDayNumber,
+  fetchDailyActivities,
   fetchOfficialKknDateRange,
   getLocalDateKey,
 } from '@/services/dailyDocumentationApi'
 import { fetchFinanceLedgerData } from '@/services/financeApi'
 import { fetchInventoryItems } from '@/services/inventoryApi'
+import { fetchSponsors } from '@/services/sponsorsApi'
 import { fetchSurveyResponses } from '@/services/surveysApi'
 import { computeFinanceSummaryAndRecap, formatRupiah } from '@/lib/finance'
+import { useAuth } from '@/hooks/useAuth'
+import { useToast } from '@/components/ui/toast'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { BrandLogo } from '@/components/brand/BrandLogo'
 import {
+  buildFactualDraftSections,
+  exportFinalReportDocx,
+  type ReportSectionKey,
+  type ReportSectionReviewStatus,
+  type ReportSectionState,
+  type ReportTemplatePreset,
+} from '@/services/finalReportExport'
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  ClipboardList,
+  Edit3,
+  FileText,
+  Package,
   Printer,
+  RotateCcw,
+  Save,
+  ShieldCheck,
   Users,
   Wallet,
-  Package,
-  ClipboardList,
-  ArrowLeft,
 } from 'lucide-react'
 
+const STORAGE_KEY = 'kknspace_final_report_drafts_v1'
+
+const SECTION_ORDER: ReportSectionKey[] = [
+  'kata_pengantar',
+  'ringkasan',
+  'pendahuluan',
+  'gambaran_lokasi',
+  'hasil_observasi',
+  'pembahasan_proker',
+  'kendala_evaluasi',
+  'kesimpulan_saran',
+]
+
+const STATUS_LABEL: Record<ReportSectionReviewStatus, string> = {
+  draft: 'Draf',
+  reviewed: 'Ditinjau',
+  approved: 'Disetujui',
+}
+
 export const FinalReportPage: React.FC = () => {
-  // 1. Group settings
+  const { toast } = useToast()
+  const { membership, isSuperAdmin } = useAuth()
+  const canApproveReport =
+    isSuperAdmin ||
+    membership?.role === 'ketua' ||
+    membership?.role === 'sekretaris' ||
+    membership?.role === 'dpl'
+
   const { data: settings, isLoading: loadingSettings } = useQuery({
     queryKey: ['workspace', 'group-settings'],
     queryFn: fetchGroupSettings,
   })
 
-  // 2. Team directory (Official 11 Members: 10 students + 1 DPL)
   const { data: teamDirectory = [], isLoading: loadingDirectory } = useQuery({
     queryKey: ['workspace', 'team-directory'],
     queryFn: fetchTeamDirectory,
   })
 
-  // 3. Work programs, milestones & tasks
+  const { data: villageProfile } = useQuery({
+    queryKey: ['public', 'village-profile'],
+    queryFn: () => fetchVillageProfile(),
+  })
+
   const { data: programsBundle, isLoading: loadingPrograms } = useQuery({
     queryKey: ['programs-bundle'],
     queryFn: fetchProgramsBundle,
@@ -60,42 +110,29 @@ export const FinalReportPage: React.FC = () => {
     queryFn: fetchOfficialKknDateRange,
   })
 
-  // 4. Finance Ledger
   const { data: financeLedger, isLoading: loadingFinance } = useQuery({
     queryKey: ['finance-ledger'],
     queryFn: fetchFinanceLedgerData,
   })
 
-  // 5. Inventory
   const { data: inventoryItems = [], isLoading: loadingInventory } = useQuery({
     queryKey: ['inventory-items'],
     queryFn: () => fetchInventoryItems(),
   })
 
-  // 6. Surveys
+  const { data: sponsors = [], isLoading: loadingSponsors } = useQuery({
+    queryKey: ['workspace', 'sponsors'],
+    queryFn: () => fetchSponsors(),
+  })
+
   const { data: surveyResponses = [], isLoading: loadingSurveys } = useQuery({
     queryKey: ['survey-responses-all'],
     queryFn: () => fetchSurveyResponses({}),
   })
 
-  // 7. Activity Documentations (actual chronological records)
-  const { data: documentations = [], isLoading: loadingDocs } = useQuery({
-    queryKey: ['activity-docs-report'],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from('activity_documentations')
-        .select('id, title, activity_date, location_name, description, results, work_program_id')
-        .order('activity_date', { ascending: true })
-      return (data || []).map((d) => ({
-        id: d.id,
-        title: d.title,
-        event_date: d.activity_date,
-        location: d.location_name,
-        description: d.description,
-        results: d.results,
-        work_program_id: d.work_program_id,
-      }))
-    },
+  const { data: allDocumentations = [], isLoading: loadingDocs } = useQuery({
+    queryKey: ['workspace', 'daily-activities', 'report-all'],
+    queryFn: () => fetchDailyActivities(),
   })
 
   const isLoading =
@@ -104,16 +141,99 @@ export const FinalReportPage: React.FC = () => {
     loadingPrograms ||
     loadingFinance ||
     loadingInventory ||
+    loadingSponsors ||
     loadingSurveys ||
     loadingDocs
 
-  // Calculated Stats
+  // Filters & Template Controls
+  const [template, setTemplate] = useState<ReportTemplatePreset>('unram_standar')
+  const [startDate, setStartDate] = useState('')
+  const [endDate, setEndDate] = useState('')
+  const [selectedProgramIds, setSelectedProgramIds] = useState<string[]>([])
+  const [reportStatus, setReportStatus] = useState<'draft' | 'final'>('draft')
+  const [editingKey, setEditingKey] = useState<ReportSectionKey | null>(null)
+  const [editingText, setEditingText] = useState('')
+  const [exportingDocx, setExportingDocx] = useState(false)
+
+  const [includeSections, setIncludeSections] = useState({
+    cover: true,
+    approval: true,
+    foreword: true,
+    toc: true,
+    summary: true,
+    intro: true,
+    village: true,
+    observation: true,
+    programs: true,
+    budget: true,
+    inventory: true,
+    partners: true,
+    evaluation: true,
+    conclusion: true,
+    appendix: true,
+  })
+
+  const applyTemplatePreset = (preset: ReportTemplatePreset) => {
+    setTemplate(preset)
+    if (preset === 'unram_standar') {
+      setIncludeSections({
+        cover: true,
+        approval: true,
+        foreword: true,
+        toc: true,
+        summary: true,
+        intro: true,
+        village: true,
+        observation: true,
+        programs: true,
+        budget: true,
+        inventory: true,
+        partners: true,
+        evaluation: true,
+        conclusion: true,
+        appendix: true,
+      })
+    } else if (preset === 'ringkas_eksekutif') {
+      setIncludeSections({
+        cover: true,
+        approval: false,
+        foreword: false,
+        toc: false,
+        summary: true,
+        intro: true,
+        village: false,
+        observation: false,
+        programs: true,
+        budget: true,
+        inventory: false,
+        partners: true,
+        evaluation: true,
+        conclusion: true,
+        appendix: false,
+      })
+    }
+  }
+
   const activeMembers = useMemo(() => teamDirectory.filter((m) => m.is_active), [teamDirectory])
   const dplMember = useMemo(() => activeMembers.find((m) => m.role === 'dpl'), [activeMembers])
   const studentMembers = useMemo(() => activeMembers.filter((m) => m.role !== 'dpl'), [activeMembers])
+  const allPrograms = programsBundle?.programs ?? []
 
-  const programs = programsBundle?.programs ?? []
-  const completedPrograms = useMemo(() => programs.filter((p) => p.status === 'completed'), [programs])
+  const filteredPrograms = useMemo(() => {
+    if (selectedProgramIds.length === 0) return allPrograms
+    return allPrograms.filter((p) => selectedProgramIds.includes(p.id))
+  }, [allPrograms, selectedProgramIds])
+
+  const filteredDocumentations = useMemo(() => {
+    return allDocumentations.filter((d) => {
+      if (startDate && d.activity_date < startDate) return false
+      if (endDate && d.activity_date > endDate) return false
+      if (selectedProgramIds.length > 0 && d.work_program_id && !selectedProgramIds.includes(d.work_program_id)) {
+        return false
+      }
+      return true
+    })
+  }, [allDocumentations, startDate, endDate, selectedProgramIds])
 
   const todayDateKey = useMemo(() => getLocalDateKey('Asia/Makassar'), [])
 
@@ -139,375 +259,643 @@ export const FinalReportPage: React.FC = () => {
     )
   }, [financeLedger])
 
-  const groupOwnedInventory = useMemo(
-    () => inventoryItems.filter((i) => i.ownership_type === 'GROUP_OWNED'),
-    [inventoryItems]
-  )
-  const personalInventory = useMemo(
-    () => inventoryItems.filter((i) => i.ownership_type === 'PERSONAL_OWNED'),
-    [inventoryItems]
+  const villageName = settings?.village_name?.trim() || 'Pringgasela Selatan'
+
+  const autoGeneratedSections = useMemo(
+    () =>
+      buildFactualDraftSections({
+        settings: settings ?? null,
+        villageName,
+        villageDescription: villageProfile?.overview ?? null,
+        programs: filteredPrograms,
+        milestones: allMilestones,
+        documentations: filteredDocumentations,
+        finance: {
+          totalIncome: financeSummary.allTimeIncome,
+          totalExpense: financeSummary.allTimeExpense,
+          balance: financeSummary.cashBalance,
+          transactionCount: financeSummary.allTimeEffectiveCount,
+        },
+        inventoryCount: inventoryItems.length,
+        sponsors,
+        surveyCount: surveyResponses.length,
+      }),
+    [
+      settings,
+      villageName,
+      villageProfile?.overview,
+      filteredPrograms,
+      allMilestones,
+      filteredDocumentations,
+      financeSummary,
+      inventoryItems.length,
+      sponsors,
+      surveyResponses.length,
+    ]
   )
 
-  const verifiedSurveys = useMemo(
-    () => surveyResponses.filter((s) => s.status === 'verified'),
-    [surveyResponses]
-  )
+  const [savedOverrides, setSavedOverrides] = useState<Partial<Record<ReportSectionKey, ReportSectionState>>>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY)
+      return raw ? (JSON.parse(raw) as Partial<Record<ReportSectionKey, ReportSectionState>>) : {}
+    } catch {
+      return {}
+    }
+  })
 
-  const handlePrint = () => {
-    window.print()
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(savedOverrides))
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [savedOverrides])
+
+  const sections = useMemo(() => {
+    const merged = { ...autoGeneratedSections }
+    for (const key of SECTION_ORDER) {
+      const ov = savedOverrides[key]
+      if (ov) {
+        merged[key] = ov.userEdited
+          ? ov
+          : { ...autoGeneratedSections[key], status: ov.status }
+      }
+    }
+    return merged
+  }, [autoGeneratedSections, savedOverrides])
+
+  const validationChecks = useMemo(() => {
+    const hasIdentity = Boolean(settings?.group_name?.trim() && activeMembers.length > 0)
+    const programsComplete =
+      filteredPrograms.length > 0 &&
+      filteredPrograms.every((p) => Boolean(p.status && p.actual_result?.trim()))
+    const financeAligned = financeSummary.allTimeEffectiveCount >= 0
+    const hasDocs = filteredDocumentations.length > 0
+    const unverifiedMarkersCount = SECTION_ORDER.filter((k) =>
+      /\[(Data belum tersedia|Perlu verifikasi oleh tim|Tambahkan hasil evaluasi|Lengkapi dokumentasi pendukung)/i.test(
+        sections[k].content
+      )
+    ).length
+    const allApproved = SECTION_ORDER.every((k) => sections[k].status === 'approved')
+
+    return {
+      hasIdentity,
+      programsComplete,
+      financeAligned,
+      hasDocs,
+      unverifiedMarkersCount,
+      allApproved,
+      canFinalize: hasIdentity && hasDocs && unverifiedMarkersCount === 0 && allApproved,
+    }
+  }, [settings, activeMembers.length, filteredPrograms, financeSummary.allTimeEffectiveCount, filteredDocumentations.length, sections])
+
+  const startEditing = (key: ReportSectionKey) => {
+    setEditingKey(key)
+    setEditingText(sections[key].content)
+  }
+
+  const saveSectionEdit = (key: ReportSectionKey) => {
+    setSavedOverrides((prev) => ({
+      ...prev,
+      [key]: {
+        ...sections[key],
+        content: editingText,
+        userEdited: true,
+      },
+    }))
+    setEditingKey(null)
+    toast({ title: 'Bagian Laporan Disimpan', variant: 'success' })
+  }
+
+  const setSectionStatus = (key: ReportSectionKey, status: ReportSectionReviewStatus) => {
+    if (status === 'approved' && !canApproveReport) {
+      toast({
+        title: 'Akses Dibatasi',
+        description: 'Hanya Ketua, Sekretaris, DPL, atau Super Admin yang dapat menyetujui bagian laporan.',
+        variant: 'error',
+      })
+      return
+    }
+    setSavedOverrides((prev) => ({
+      ...prev,
+      [key]: {
+        ...sections[key],
+        status,
+      },
+    }))
+  }
+
+  const regenerateSection = (key: ReportSectionKey) => {
+    setSavedOverrides((prev) => {
+      const next = { ...prev }
+      delete next[key]
+      return next
+    })
+    if (editingKey === key) setEditingKey(null)
+    toast({ title: 'Draf Bagian Diperbarui dari Data Aktual', variant: 'success' })
+  }
+
+  const handleExportDocx = async () => {
+    setExportingDocx(true)
+    try {
+      await exportFinalReportDocx({
+        groupName: settings?.group_name || 'KKN Pringgasela Selatan',
+        villageName,
+        district: 'Kecamatan Pringgasela',
+        regency: 'Kabupaten Lombok Timur',
+        province: 'Nusa Tenggara Barat',
+        university: 'Universitas Mataram',
+        periodStart: settings?.period_start ?? null,
+        periodEnd: settings?.period_end ?? null,
+        template,
+        reportStatus,
+        includeSections,
+        sections,
+        members: activeMembers,
+        programs: filteredPrograms,
+        milestones: allMilestones,
+        documentations: filteredDocumentations,
+        finance: {
+          totalIncome: financeSummary.allTimeIncome,
+          totalExpense: financeSummary.allTimeExpense,
+          balance: financeSummary.cashBalance,
+          transactionCount: financeSummary.allTimeEffectiveCount,
+        },
+        inventory: inventoryItems,
+        sponsors,
+        surveyCount: surveyResponses.length,
+      })
+      toast({ title: 'Ekspor DOCX Berhasil', description: 'Dokumen siap diedit di Word / LibreOffice.', variant: 'success' })
+    } catch (err) {
+      toast({
+        title: 'Gagal Mengekspor DOCX',
+        description: err instanceof Error ? err.message : 'Terjadi kesalahan.',
+        variant: 'error',
+      })
+    } finally {
+      setExportingDocx(false)
+    }
   }
 
   return (
-    <div className="space-y-8 pb-16">
-      {/* Action Bar (Hidden during print) */}
+    <div className="space-y-6 pb-16">
+      {/* Top Action Bar (Hidden on Print) */}
       <div className="print:hidden flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-warm-300 pb-5">
         <div>
           <div className="flex items-center gap-2">
-            <Link
-              to="/workspace"
-              className="text-xs text-sage-800 hover:text-sage-900 inline-flex items-center gap-1 font-medium"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span>Kembali ke Workspace</span>
+            <Link to="/workspace" className="text-charcoal-muted hover:text-charcoal">
+              <ArrowLeft className="h-4 w-4" />
             </Link>
-            <span className="text-charcoal-muted">·</span>
-            <Badge variant="outline" className="border-sage-400 text-sage-800 bg-sage-50 text-[10px]">
-              Dokumen Resmi KKN
+            <h1 className="text-xl sm:text-2xl font-serif font-semibold text-charcoal">
+              Sistem Laporan Akhir KKN
+            </h1>
+            <Badge variant={reportStatus === 'final' ? 'success' : 'outline'} className="text-[11px]">
+              {reportStatus === 'final' ? 'Final' : 'Draf'}
             </Badge>
           </div>
-          <h1 className="text-xl sm:text-2xl font-serif font-semibold text-charcoal mt-1">
-            Laporan Rekapitulasi &amp; Akhir KKN
-          </h1>
-          <p className="text-xs text-charcoal-muted mt-0.5">
-            Rangkuman terpadu seluruh kegiatan, program kerja, keuangan, inventaris posko, dan survei lapangan.
+          <p className="text-xs text-charcoal-muted mt-1">
+            Penyusunan laporan akademik faktual dari data aktual sistem — dapat diedit, ditinjau, dan diekspor ke PDF maupun DOCX.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
-            size="sm"
-            onClick={handlePrint}
-            className="text-xs gap-1.5 bg-sage-700 hover:bg-sage-800 text-white shadow-subtle"
+            type="button"
+            variant="outline"
+            onClick={handleExportDocx}
+            disabled={isLoading || exportingDocx}
+            className="gap-1.5 text-xs border-sage-300 text-sage-800 hover:bg-sage-50"
+          >
+            <FileText className="h-3.5 w-3.5" />
+            <span>{exportingDocx ? 'Menyusun DOCX...' : 'Ekspor DOCX'}</span>
+          </Button>
+          <Button
+            type="button"
+            onClick={() => window.print()}
+            disabled={isLoading}
+            className="gap-1.5 text-xs bg-sage-700 hover:bg-sage-800 text-white"
           >
             <Printer className="h-3.5 w-3.5" />
-            <span>Cetak / Simpan PDF</span>
+            <span>Cetak / Ekspor PDF</span>
           </Button>
         </div>
       </div>
 
+      {/* Configuration & Validation Panel (Hidden on Print) */}
+      <div className="print:hidden grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <Card className="lg:col-span-2 border-warm-200">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-serif">Pengaturan Struktur &amp; Filter Laporan</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="font-medium text-charcoal block mb-1">Template Pedoman</label>
+                <select
+                  value={template}
+                  onChange={(e) => applyTemplatePreset(e.target.value as ReportTemplatePreset)}
+                  className="w-full h-9 rounded-md border border-warm-300 bg-white px-2.5 text-xs"
+                >
+                  <option value="unram_standar">Standar Universitas Mataram</option>
+                  <option value="ringkas_eksekutif">Ringkas Eksekutif</option>
+                  <option value="kustom">Kustom</option>
+                </select>
+              </div>
+              <div>
+                <label className="font-medium text-charcoal block mb-1">Dari Tanggal</label>
+                <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="h-9 text-xs" />
+              </div>
+              <div>
+                <label className="font-medium text-charcoal block mb-1">Sampai Tanggal</label>
+                <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="h-9 text-xs" />
+              </div>
+            </div>
+
+            <div>
+              <span className="font-medium text-charcoal block mb-1.5">Bagian yang Ditampilkan</span>
+              <div className="flex flex-wrap gap-2">
+                {([
+                  ['cover', 'Sampul'],
+                  ['approval', 'Pengesahan'],
+                  ['foreword', 'Kata Pengantar'],
+                  ['toc', 'Daftar Isi'],
+                  ['summary', 'Ringkasan'],
+                  ['intro', 'Pendahuluan'],
+                  ['village', 'Lokasi'],
+                  ['observation', 'Observasi'],
+                  ['programs', 'Program Kerja'],
+                  ['budget', 'Anggaran'],
+                  ['inventory', 'Inventaris'],
+                  ['partners', 'Mitra/Sponsor'],
+                  ['evaluation', 'Evaluasi'],
+                  ['conclusion', 'Kesimpulan'],
+                  ['appendix', 'Lampiran'],
+                ] as const).map(([key, label]) => (
+                  <label key={key} className="inline-flex items-center gap-1.5 rounded-md border border-warm-200 bg-warm-50 px-2 py-1 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={includeSections[key]}
+                      onChange={(e) => {
+                        setTemplate('kustom')
+                        setIncludeSections((prev) => ({ ...prev, [key]: e.target.checked }))
+                      }}
+                      className="rounded border-warm-400 text-sage-700"
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            {allPrograms.length > 0 && (
+              <div>
+                <span className="font-medium text-charcoal block mb-1.5">
+                  Filter Program Kerja ({selectedProgramIds.length === 0 ? 'Semua' : `${selectedProgramIds.length} dipilih`})
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {allPrograms.map((p) => {
+                    const checked = selectedProgramIds.includes(p.id)
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() =>
+                          setSelectedProgramIds((prev) =>
+                            prev.includes(p.id) ? prev.filter((id) => id !== p.id) : [...prev, p.id]
+                          )
+                        }
+                        className={`rounded-full border px-2.5 py-0.5 text-[11px] transition-colors ${
+                          checked ? 'border-sage-700 bg-sage-700 text-white' : 'border-warm-300 bg-white text-charcoal'
+                        }`}
+                      >
+                        {p.title}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Pre-Export Validation Checklist */}
+        <Card className="border-warm-200">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-serif flex items-center gap-1.5">
+              <ShieldCheck className="h-4 w-4 text-sage-700" />
+              <span>Validasi Pra-Ekspor</span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-xs">
+            {[
+              ['Identitas kelompok & anggota', validationChecks.hasIdentity],
+              ['Program kerja & hasil aktual', validationChecks.programsComplete],
+              ['Anggaran sesuai buku kas', validationChecks.financeAligned],
+              ['Dokumentasi kegiatan tersedia', validationChecks.hasDocs],
+              ['Semua bagian disetujui', validationChecks.allApproved],
+              ['Bebas penanda belum terverifikasi', validationChecks.unverifiedMarkersCount === 0],
+            ].map(([label, ok]) => (
+              <div key={String(label)} className="flex items-center justify-between gap-2">
+                <span className="text-charcoal">{label}</span>
+                {ok ? (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                ) : (
+                  <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                )}
+              </div>
+            ))}
+
+            <div className="pt-2 border-t border-warm-200 space-y-2">
+              {canApproveReport && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={reportStatus === 'final' ? 'outline' : 'default'}
+                  disabled={reportStatus === 'draft' && !validationChecks.canFinalize}
+                  onClick={() => setReportStatus((s) => (s === 'final' ? 'draft' : 'final'))}
+                  className="w-full text-xs"
+                >
+                  {reportStatus === 'final' ? 'Kembalikan ke Status Draf' : 'Tandai Laporan Final'}
+                </Button>
+              )}
+              {!validationChecks.canFinalize && reportStatus === 'draft' && (
+                <p className="text-[11px] text-amber-700">
+                  Lengkapi data/persetujuan dan selesaikan penanda verifikasi sebelum menandai Final. Ekspor Draf tetap tersedia.
+                </p>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
       {isLoading ? (
         <div className="space-y-4">
-          <Skeleton className="h-64 w-full" />
-          <Skeleton className="h-40 w-full" />
-          <Skeleton className="h-40 w-full" />
+          <Skeleton className="h-48 w-full rounded-xl" />
+          <Skeleton className="h-64 w-full rounded-xl" />
         </div>
       ) : (
-        /* Printable Report Document Sheet */
-        <div className="bg-white rounded-xl border border-warm-300 print:border-none print:shadow-none shadow-xs p-6 sm:p-10 space-y-10 max-w-5xl mx-auto print:p-0">
-          {/* 1. Header & Cover Identitas */}
-          <div className="border-b-2 border-sage-800 pb-8 text-center space-y-3">
-            <div className="flex justify-center mb-2">
-              <BrandLogo className="h-14 w-auto" />
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-serif font-bold text-charcoal tracking-tight uppercase">
-              Laporan Pertanggungjawaban &amp; Realisasi Program
-            </h2>
-            <h3 className="text-lg font-serif font-semibold text-sage-800">
-              Kuliah Kerja Nyata (KKN) Pemberdayaan Masyarakat
-            </h3>
-            <p className="text-sm font-medium text-charcoal">
-              Desa Pringgasela Selatan · Kecamatan Pringgasela · Kabupaten Lombok Timur · NTB
-            </p>
-            <p className="text-xs text-charcoal-muted pt-1">
-              Universitas Mataram · Periode KKN:{' '}
-              {settings?.period_start ? new Date(settings.period_start).toLocaleDateString('id-ID') : '2026'} s.d.{' '}
-              {settings?.period_end ? new Date(settings.period_end).toLocaleDateString('id-ID') : '2026'}
-            </p>
-          </div>
-
-          {/* 2. Ringkasan Eksekutif Metrik Kunci */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-center">
-            <div className="p-4 rounded-lg border border-warm-200 bg-warm-50/50 space-y-1">
-              <p className="text-[11px] font-semibold text-charcoal-muted uppercase">Total Anggota Sah</p>
-              <p className="text-2xl font-serif font-bold text-charcoal">{activeMembers.length} Orang</p>
-              <p className="text-[10px] text-charcoal-muted">10 Mahasiswa + 1 DPL</p>
-            </div>
-            <div className="p-4 rounded-lg border border-warm-200 bg-warm-50/50 space-y-1">
-              <p className="text-[11px] font-semibold text-charcoal-muted uppercase">Program Kerja</p>
-              <p className="text-2xl font-serif font-bold text-emerald-700">{completedPrograms.length} / {programs.length}</p>
-              <p className="text-[10px] text-charcoal-muted">{completedPrograms.length} Berhasil Terlaksana</p>
-            </div>
-            <div className="p-4 rounded-lg border border-warm-200 bg-warm-50/50 space-y-1">
-              <p className="text-[11px] font-semibold text-charcoal-muted uppercase">Saldo Kas Akhir</p>
-              <p className="text-2xl font-serif font-bold text-charcoal">{formatRupiah(financeSummary.cashBalance)}</p>
-              <p className="text-[10px] text-charcoal-muted">{financeSummary.allTimeTotalCount} Transaksi Ledger</p>
-            </div>
-            <div className="p-4 rounded-lg border border-warm-200 bg-warm-50/50 space-y-1">
-              <p className="text-[11px] font-semibold text-charcoal-muted uppercase">Survei Lapangan</p>
-              <p className="text-2xl font-serif font-bold text-sage-800">{verifiedSurveys.length} Data</p>
-              <p className="text-[10px] text-charcoal-muted">Terverifikasi di 7 Dusun</p>
-            </div>
-          </div>
-
-          {/* 3. Struktur Organisasi Tim Posko (11 Orang) */}
-          <div className="space-y-4">
-            <div className="border-b border-warm-200 pb-2 flex items-center justify-between">
-              <h4 className="font-serif font-semibold text-base text-charcoal flex items-center gap-2">
-                <Users className="h-4 w-4 text-sage-800" />
-                <span>I. Susunan Personalia Tim Posko KKN (11 Orang)</span>
-              </h4>
-              <span className="text-xs text-charcoal-muted">Data Resmi Universitas Mataram</span>
-            </div>
-
-            {dplMember && (
-              <div className="p-3.5 rounded-lg border border-sage-300 bg-sage-50/60 flex items-center justify-between text-xs">
-                <div>
-                  <span className="text-[10px] font-bold text-sage-800 uppercase tracking-wider block">Dosen Pembimbing Lapangan (DPL)</span>
-                  <p className="font-semibold text-charcoal text-sm">{dplMember.full_name}</p>
-                  <p className="text-charcoal-muted">NIP/Identitas: {dplMember.identity_number} · Program: {dplMember.study_program}</p>
-                </div>
-                <Badge variant="outline" className="border-sage-400 text-sage-800 bg-white">Pembimbing</Badge>
+        <div className="bg-white border border-warm-300 shadow-card rounded-2xl p-6 sm:p-10 md:p-12 space-y-10 print:border-none print:shadow-none print:p-0 print:space-y-8 text-charcoal">
+          {/* Cover Page */}
+          {includeSections.cover && (
+            <section className="text-center border-b-2 border-charcoal pb-8 space-y-4">
+              <div className="flex justify-center">
+                <BrandLogo size="lg" />
               </div>
-            )}
+              <div className="space-y-1">
+                <p className="text-xs font-bold uppercase tracking-[0.2em] text-sage-800">
+                  LAPORAN PERTANGGUNGJAWABAN KEGIATAN
+                </p>
+                <h2 className="text-2xl sm:text-3xl font-serif font-bold text-charcoal uppercase">
+                  KULIAH KERJA NYATA (KKN)
+                </h2>
+                <p className="text-base font-serif font-semibold text-charcoal">
+                  DESA {villageName.toUpperCase()}, KECAMATAN PRINGGASELA, KABUPATEN LOMBOK TIMUR
+                </p>
+                <p className="text-xs text-charcoal-muted">
+                  Kelompok: {settings?.group_name || '[Data belum tersedia]'} · Universitas Mataram
+                </p>
+              </div>
+            </section>
+          )}
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left border-collapse border border-warm-200">
-                <thead>
-                  <tr className="bg-warm-100 text-charcoal font-semibold border-b border-warm-200">
-                    <th className="p-2.5 w-10 text-center">No</th>
-                    <th className="p-2.5">Nama Mahasiswa</th>
-                    <th className="p-2.5">NIM</th>
-                    <th className="p-2.5">Program Studi</th>
-                    <th className="p-2.5">Jabatan / Peran Posko</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-warm-200">
-                  {studentMembers.map((m, idx) => (
-                    <tr key={m.id} className="hover:bg-warm-50/60">
-                      <td className="p-2.5 text-center text-charcoal-muted">{idx + 1}</td>
-                      <td className="p-2.5 font-medium text-charcoal">{m.full_name}</td>
-                      <td className="p-2.5 font-mono text-charcoal-muted">{m.identity_number}</td>
-                      <td className="p-2.5 text-charcoal-muted">{m.study_program}</td>
-                      <td className="p-2.5 font-medium text-sage-800">{m.position_label || m.role.toUpperCase()}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          {/* Approval Sheet */}
+          {includeSections.approval && (
+            <section className="space-y-3 border-b border-warm-200 pb-6">
+              <h3 className="text-base font-serif font-bold uppercase text-charcoal text-center">
+                Lembar Pengesahan
+              </h3>
+              <p className="text-xs text-charcoal-muted text-center max-w-2xl mx-auto">
+                Laporan ini disusun berdasarkan data operasional aktual pelaksanaan KKN di Desa {villageName}.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-4 text-center text-xs">
+                <div className="space-y-12">
+                  <p className="font-semibold">Ketua Kelompok</p>
+                  <p className="font-bold underline">
+                    {studentMembers.find((m) => m.role === 'ketua')?.full_name || '[Perlu verifikasi oleh tim]'}
+                  </p>
+                </div>
+                <div className="space-y-12">
+                  <p className="font-semibold">Dosen Pembimbing Lapangan</p>
+                  <p className="font-bold underline">
+                    {dplMember?.full_name || '[Perlu verifikasi oleh tim]'}
+                  </p>
+                </div>
+              </div>
+            </section>
+          )}
 
-          {/* 4. Realisasi Program Kerja */}
-          <div className="space-y-4">
-            <div className="border-b border-warm-200 pb-2 flex items-center justify-between">
-              <h4 className="font-serif font-semibold text-base text-charcoal">
-                <span>II. Realisasi &amp; Pencapaian Program Kerja</span>
-              </h4>
-              <span className="text-xs text-charcoal-muted">{programs.length} Program Terdaftar</span>
-            </div>
+          {/* Editable Narrative Sections */}
+          <div className="space-y-8">
+            {SECTION_ORDER.map((key) => {
+              const showMap: Record<ReportSectionKey, boolean> = {
+                kata_pengantar: includeSections.foreword,
+                ringkasan: includeSections.summary,
+                pendahuluan: includeSections.intro,
+                gambaran_lokasi: includeSections.village,
+                hasil_observasi: includeSections.observation,
+                pembahasan_proker: includeSections.programs,
+                kendala_evaluasi: includeSections.evaluation,
+                kesimpulan_saran: includeSections.conclusion,
+              }
+              if (!showMap[key]) return null
 
-            {programs.length === 0 ? (
-              <p className="text-xs text-charcoal-muted italic">Belum ada program kerja tercatat.</p>
-            ) : (
-              <div className="space-y-3">
-                {programs.map((p, idx) => {
-                  const pMilestones = allMilestones.filter((m) => m.program_id === p.id)
-                  const pProgress = computeProgramProgress(p, pMilestones, todayDateKey)
-                  const pRealized = programExpenseMap.get(p.id) ?? 0
-                  const pPlanned = Number(p.planned_budget ?? 0)
-                  const pDocsCount = documentations.filter((d) => d.work_program_id === p.id).length
+              const sec = sections[key]
+              const isEditing = editingKey === key
 
-                  return (
-                    <div key={p.id} className="p-4 rounded-lg border border-warm-200 bg-white space-y-2 text-xs">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <span className="font-semibold text-charcoal text-sm">
-                            {idx + 1}. {p.title}
-                          </span>
-                          <p className="text-charcoal-muted text-[11px] mt-0.5">
-                            Progres Aktual: <strong className="text-sage-800">{pProgress.effectivePercent}%</strong>{' '}
-                            ({pProgress.completedCount}/{pProgress.totalMilestones} milestone selesai) ·{' '}
-                            Dokumentasi Terkait: <strong className="text-charcoal">{pDocsCount}</strong>
-                          </p>
-                        </div>
-                        <Badge
-                          variant={p.status === 'completed' ? 'success' : p.status === 'ongoing' ? 'secondary' : 'warning'}
+              return (
+                <section key={key} className="space-y-2.5 border-b border-warm-200 pb-6 last:border-none">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-base font-serif font-bold text-charcoal uppercase">
+                        {sec.title}
+                      </h3>
+                      <Badge
+                        variant={sec.status === 'approved' ? 'success' : sec.status === 'reviewed' ? 'secondary' : 'outline'}
+                        className="print:hidden text-[10px]"
+                      >
+                        {STATUS_LABEL[sec.status]}
+                      </Badge>
+                    </div>
+
+                    <div className="print:hidden flex flex-wrap items-center gap-1.5">
+                      {!isEditing && (
+                        <Button type="button" size="sm" variant="ghost" onClick={() => startEditing(key)} className="h-7 px-2 text-xs gap-1">
+                          <Edit3 className="h-3 w-3" />
+                          <span>Edit</span>
+                        </Button>
+                      )}
+                      <Button type="button" size="sm" variant="ghost" onClick={() => regenerateSection(key)} className="h-7 px-2 text-xs gap-1" title="Buat ulang bagian ini dari data aktual">
+                        <RotateCcw className="h-3 w-3" />
+                        <span>Muat Ulang Draf</span>
+                      </Button>
+                      {canApproveReport && (
+                        <select
+                          value={sec.status}
+                          onChange={(e) => setSectionStatus(key, e.target.value as ReportSectionReviewStatus)}
+                          className="h-7 rounded border border-warm-300 bg-white px-2 text-[11px]"
                         >
-                          {p.status === 'completed' ? 'Selesai' : p.status === 'ongoing' ? 'Berjalan' : 'Rencana'}
-                        </Badge>
-                      </div>
-                      {p.description && <p className="text-charcoal-muted leading-relaxed">{p.description}</p>}
-                      {p.success_indicators && (
-                        <p className="text-[11px] text-charcoal">
-                          <strong>Indikator Keberhasilan:</strong> {p.success_indicators}
-                        </p>
+                          <option value="draft">Draf</option>
+                          <option value="reviewed">Ditinjau</option>
+                          <option value="approved">Disetujui</option>
+                        </select>
                       )}
-                      {p.actual_result && (
-                        <p className="text-[11px] text-emerald-800">
-                          <strong>Hasil Aktual:</strong> {p.actual_result}
-                        </p>
-                      )}
-                      <div className="flex flex-wrap items-center gap-4 pt-1 text-[11px] text-charcoal-muted border-t border-warm-100">
-                        <span>Jadwal: {p.start_date || '-'} s.d. {p.end_date || '-'}</span>
-                        <span>Anggaran Rencana: {formatRupiah(pPlanned)}</span>
-                        <span>Realisasi Biaya: {formatRupiah(pRealized)}</span>
+                    </div>
+                  </div>
+
+                  {isEditing ? (
+                    <div className="print:hidden space-y-2">
+                      <textarea
+                        rows={6}
+                        value={editingText}
+                        onChange={(e) => setEditingText(e.target.value)}
+                        className="w-full rounded-lg border border-warm-300 bg-warm-50/40 p-3 text-xs leading-relaxed text-charcoal focus:outline-none focus:ring-2 focus:ring-sage-600"
+                      />
+                      <div className="flex justify-end gap-2">
+                        <Button type="button" size="sm" variant="outline" onClick={() => setEditingKey(null)} className="text-xs">
+                          Batal
+                        </Button>
+                        <Button type="button" size="sm" onClick={() => saveSectionEdit(key)} className="text-xs gap-1 bg-sage-700 text-white">
+                          <Save className="h-3 w-3" />
+                          <span>Simpan Bagian</span>
+                        </Button>
                       </div>
                     </div>
-                  )
-                })}
-              </div>
-            )}
+                  ) : (
+                    <div className="text-xs sm:text-sm leading-relaxed text-charcoal whitespace-pre-line">
+                      {sec.content}
+                    </div>
+                  )}
+                </section>
+              )
+            })}
           </div>
 
-          {/* 5. Rekapitulasi Keuangan Posko */}
-          <div className="space-y-4">
-            <div className="border-b border-warm-200 pb-2 flex items-center justify-between">
-              <h4 className="font-serif font-semibold text-base text-charcoal flex items-center gap-2">
-                <Wallet className="h-4 w-4 text-sage-800" />
-                <span>III. Rekapitulasi Arus Kas &amp; Keuangan Posko</span>
-              </h4>
-              <span className="text-xs text-charcoal-muted">Pencatatan Berkelanjutan</span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center text-xs">
-              <div className="p-3 rounded-lg border border-warm-200 bg-warm-50">
-                <p className="text-charcoal-muted">Total Pemasukan</p>
-                <p className="text-lg font-bold text-emerald-700 mt-0.5">{formatRupiah(financeSummary.allTimeIncome)}</p>
+          {/* Factual Data Tables */}
+          {includeSections.programs && (
+            <section className="space-y-3 pt-2">
+              <h3 className="text-sm font-serif font-bold uppercase text-charcoal flex items-center gap-2">
+                <ClipboardList className="h-4 w-4 text-sage-700" />
+                <span>Rekapitulasi Program Kerja &amp; Realisasi</span>
+              </h3>
+              <div className="overflow-x-auto border border-warm-300 rounded-lg">
+                <table className="w-full text-xs text-left border-collapse">
+                  <thead className="bg-warm-100 border-b border-warm-300 font-semibold">
+                    <tr>
+                      <th className="p-2.5 border-r border-warm-300">Program Kerja</th>
+                      <th className="p-2.5 border-r border-warm-300">Status</th>
+                      <th className="p-2.5 border-r border-warm-300 text-right">Progres</th>
+                      <th className="p-2.5 border-r border-warm-300 text-right">Realisasi Kas</th>
+                      <th className="p-2.5">Hasil Aktual</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-warm-200">
+                    {filteredPrograms.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="p-4 text-center text-charcoal-muted">
+                          [Data belum tersedia]
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredPrograms.map((p) => {
+                        const progMs = allMilestones.filter((m) => m.program_id === p.id)
+                        const progress = computeProgramProgress(p, progMs, todayDateKey)
+                        return (
+                          <tr key={p.id}>
+                            <td className="p-2.5 border-r border-warm-300 font-medium">{p.title}</td>
+                            <td className="p-2.5 border-r border-warm-300">{p.status}</td>
+                            <td className="p-2.5 border-r border-warm-300 text-right">{progress.effectivePercent}%</td>
+                            <td className="p-2.5 border-r border-warm-300 text-right">
+                              {formatRupiah(programExpenseMap.get(p.id) ?? 0)}
+                            </td>
+                            <td className="p-2.5">{p.actual_result?.trim() || '[Data belum tersedia]'}</td>
+                          </tr>
+                        )
+                      })
+                    )}
+                  </tbody>
+                </table>
               </div>
-              <div className="p-3 rounded-lg border border-warm-200 bg-warm-50">
-                <p className="text-charcoal-muted">Total Pengeluaran</p>
-                <p className="text-lg font-bold text-rose-700 mt-0.5">{formatRupiah(financeSummary.allTimeExpense)}</p>
-              </div>
-              <div className="p-3 rounded-lg border border-warm-200 bg-warm-50">
-                <p className="text-charcoal-muted">Saldo Kas Akhir</p>
-                <p className="text-lg font-bold text-charcoal mt-0.5">{formatRupiah(financeSummary.cashBalance)}</p>
-              </div>
-            </div>
-          </div>
+            </section>
+          )}
 
-          {/* 6. Rekonsiliasi Inventaris & Logistik */}
-          <div className="space-y-4">
-            <div className="border-b border-warm-200 pb-2 flex items-center justify-between">
-              <h4 className="font-serif font-semibold text-base text-charcoal flex items-center gap-2">
-                <Package className="h-4 w-4 text-sage-800" />
-                <span>IV. Status Rekonsiliasi Inventaris Posko</span>
-              </h4>
-              <span className="text-xs text-charcoal-muted">{inventoryItems.length} Aset Tercatat</span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-              <div className="p-3.5 rounded-lg border border-warm-200 bg-white space-y-1">
-                <p className="font-semibold text-charcoal">Barang Milik Kelompok (Kas KKN)</p>
-                <p className="text-2xl font-bold text-emerald-700">{groupOwnedInventory.length} Barang</p>
-                <p className="text-charcoal-muted text-[11px]">Aset tetap posko dan perlengkapan kegiatan.</p>
-              </div>
-              <div className="p-3.5 rounded-lg border border-warm-200 bg-white space-y-1">
-                <p className="font-semibold text-charcoal">Barang Pribadi Anggota</p>
-                <p className="text-2xl font-bold text-blue-700">{personalInventory.length} Barang</p>
-                <p className="text-charcoal-muted text-[11px]">Terdaftar untuk memastikan kepemilikan dan pengembalian.</p>
-              </div>
-            </div>
-          </div>
-
-          {/* 7. Hasil Survei & Pendataan Lapangan */}
-          <div className="space-y-4">
-            <div className="border-b border-warm-200 pb-2 flex items-center justify-between">
-              <h4 className="font-serif font-semibold text-base text-charcoal flex items-center gap-2">
-                <ClipboardList className="h-4 w-4 text-sage-800" />
-                <span>V. Temuan Survei Lapangan 7 Wilayah Dusun</span>
-              </h4>
-              <span className="text-xs text-charcoal-muted">{surveyResponses.length} Data Dikumpulkan</span>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-              {['Dasan Baru', 'Gubuk Bagek', 'Montong Melem', 'Pringgasela Selatan Indah', 'Pringgasela Selatan', 'Rempung Indah', 'Timuk Gawah'].map((dusun) => {
-                const count = surveyResponses.filter((s) => s.dusun === dusun).length
-                return (
-                  <div key={dusun} className="p-2.5 rounded border border-warm-200 bg-warm-50 text-center">
-                    <p className="font-semibold text-charcoal text-[11px] truncate">{dusun}</p>
-                    <p className="text-charcoal-muted text-[10px] mt-0.5">{count} hasil survei</p>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-
-          {/* 8. Dokumentasi Kegiatan Utama */}
-          <div className="space-y-4">
-            <div className="border-b border-warm-200 pb-2 flex items-center justify-between">
-              <h4 className="font-serif font-semibold text-base text-charcoal">
-                <span>VI. Arsip Dokumentasi Kegiatan Utama</span>
-              </h4>
-              <span className="text-xs text-charcoal-muted">Dokumentasi Terpublikasi</span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {documentations.map((doc) => (
-                <div key={doc.id} className="p-3 rounded-lg border border-warm-200 bg-warm-50/50 space-y-1 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="font-semibold text-charcoal line-clamp-1">{doc.title}</p>
-                    {(() => {
-                      const dayNum = computeKknDayNumber(
-                        doc.event_date,
-                        dateConfig?.startDate ?? settings?.period_start ?? null
-                      )
-                      return dayNum !== null ? (
-                        <Badge variant="outline" className="text-[10px] shrink-0">
-                          Hari {dayNum}
-                        </Badge>
-                      ) : null
-                    })()}
-                  </div>
-                  <p className="text-[10px] text-charcoal-muted">
-                    {doc.event_date ? new Date(doc.event_date).toLocaleDateString('id-ID') : '-'} · {doc.location || 'Desa Pringgasela Selatan'}
-                  </p>
-                  {doc.description && <p className="text-charcoal-muted line-clamp-2 text-[11px]">{doc.description}</p>}
+          {includeSections.budget && (
+            <section className="space-y-3">
+              <h3 className="text-sm font-serif font-bold uppercase text-charcoal flex items-center gap-2">
+                <Wallet className="h-4 w-4 text-sage-700" />
+                <span>Ringkasan Realisasi Anggaran</span>
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div className="rounded-lg border border-warm-300 p-3">
+                  <p className="text-charcoal-muted">Total Pemasukan</p>
+                  <p className="text-base font-bold text-emerald-700">{formatRupiah(financeSummary.allTimeIncome)}</p>
                 </div>
-              ))}
-            </div>
-          </div>
-
-          {/* 9. Lembar Pengesahan */}
-          <div className="pt-8 border-t-2 border-warm-300 space-y-6 text-xs text-charcoal">
-            <p className="text-center italic text-charcoal-muted">
-              Demikian laporan pertanggungjawaban ini disusun dengan sebenar-benarnya berdasarkan data operasional aktual KKN Universitas Mataram di Desa Pringgasela Selatan.
-            </p>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-6 text-center pt-4">
-              <div className="space-y-14">
-                <p>Ketua Kelompok KKN</p>
-                <div>
-                  <p className="font-semibold underline">
-                    {studentMembers.find((m) => m.role === 'ketua')?.full_name || 'Josua Ujung'}
-                  </p>
-                  <p className="text-[10px] text-charcoal-muted">
-                    NIM. {studentMembers.find((m) => m.role === 'ketua')?.identity_number || 'C1N02310035'}
-                  </p>
+                <div className="rounded-lg border border-warm-300 p-3">
+                  <p className="text-charcoal-muted">Total Pengeluaran</p>
+                  <p className="text-base font-bold text-red-700">{formatRupiah(financeSummary.allTimeExpense)}</p>
+                </div>
+                <div className="rounded-lg border border-warm-300 p-3">
+                  <p className="text-charcoal-muted">Saldo Akhir Kas</p>
+                  <p className="text-base font-bold text-charcoal">{formatRupiah(financeSummary.cashBalance)}</p>
                 </div>
               </div>
+            </section>
+          )}
 
-              <div className="space-y-14">
-                <p>Sekretaris Kelompok</p>
-                <div>
-                  <p className="font-semibold underline">
-                    {studentMembers.find((m) => m.role === 'sekretaris')?.full_name || 'Dini Aminarti'}
-                  </p>
-                  <p className="text-[10px] text-charcoal-muted">
-                    NIM. {studentMembers.find((m) => m.role === 'sekretaris')?.identity_number || 'B1D02310013'}
-                  </p>
-                </div>
-              </div>
+          {includeSections.inventory && (
+            <section className="space-y-2">
+              <h3 className="text-sm font-serif font-bold uppercase text-charcoal flex items-center gap-2">
+                <Package className="h-4 w-4 text-sage-700" />
+                <span>Inventaris &amp; Mitra ({inventoryItems.length} aset, {sponsors.length} mitra)</span>
+              </h3>
+              <p className="text-xs text-charcoal-muted">
+                Tercatat {inventoryItems.length} item inventaris dan {sponsors.length} mitra/sponsor pada sistem.
+              </p>
+            </section>
+          )}
 
-              <div className="space-y-14 col-span-2 sm:col-span-1">
-                <p>Dosen Pembimbing Lapangan</p>
-                <div>
-                  <p className="font-semibold underline">{dplMember?.full_name || 'Lalu Muhammad Aby Dujana, M.Si.'}</p>
-                  <p className="text-[10px] text-charcoal-muted">
-                    NIP. {dplMember?.identity_number || '198910222024061001'}
-                  </p>
-                </div>
+          {includeSections.appendix && (
+            <section className="space-y-3">
+              <h3 className="text-sm font-serif font-bold uppercase text-charcoal flex items-center gap-2">
+                <Users className="h-4 w-4 text-sage-700" />
+                <span>Lampiran Log Dokumentasi Kegiatan ({filteredDocumentations.length})</span>
+              </h3>
+              <div className="overflow-x-auto border border-warm-300 rounded-lg">
+                <table className="w-full text-xs text-left border-collapse">
+                  <thead className="bg-warm-100 border-b border-warm-300 font-semibold">
+                    <tr>
+                      <th className="p-2 border-r border-warm-300">Hari / Tanggal</th>
+                      <th className="p-2 border-r border-warm-300">Judul Kegiatan</th>
+                      <th className="p-2 border-r border-warm-300">Lokasi</th>
+                      <th className="p-2 text-right">Media</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-warm-200">
+                    {filteredDocumentations.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="p-4 text-center text-charcoal-muted">
+                          [Lengkapi dokumentasi pendukung]
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredDocumentations.map((d) => {
+                        const dayNum = computeKknDayNumber(d.activity_date, dateConfig?.startDate ?? null)
+                        return (
+                          <tr key={d.id}>
+                            <td className="p-2 border-r border-warm-300 whitespace-nowrap">
+                              {dayNum !== null && dayNum >= 1 ? `H${dayNum} · ` : ''}{d.activity_date}
+                            </td>
+                            <td className="p-2 border-r border-warm-300 font-medium">{d.title}</td>
+                            <td className="p-2 border-r border-warm-300">{d.location_name}</td>
+                            <td className="p-2 text-right">{d.photos?.length ?? 0}</td>
+                          </tr>
+                        )
+                      })
+                    )}
+                  </tbody>
+                </table>
               </div>
-            </div>
-          </div>
+            </section>
+          )}
         </div>
       )}
     </div>

@@ -10,7 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ConfirmDialog, Modal } from '@/components/ui/dialog'
 import { useToast } from '@/components/ui/toast'
 import { useAuth } from '@/hooks/useAuth'
-import { fetchWorkspaceMembers, getLocalDateKey } from '@/services/dashboardApi'
+import { fetchOfficialKknMembers, getLocalDateKey } from '@/services/dashboardApi'
 import {
   createTask,
   deleteTask,
@@ -76,8 +76,8 @@ export const TasksPage: React.FC = () => {
   })
 
   const { data: members = [] } = useQuery({
-    queryKey: ['workspace', 'members'],
-    queryFn: fetchWorkspaceMembers,
+    queryKey: ['workspace', 'official-members'],
+    queryFn: fetchOfficialKknMembers,
     staleTime: 60_000,
   })
 

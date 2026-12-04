@@ -190,6 +190,7 @@ export async function fetchDashboardSummary(): Promise<DashboardSummaryData> {
     inventoryRes,
     announcementsRes,
     mediaRes,
+    activityDocsRes,
     meetingsRes,
   ] = await Promise.all([
     supabase
@@ -245,6 +246,11 @@ export async function fetchDashboardSummary(): Promise<DashboardSummaryData> {
     supabase
       .from('media_assets')
       .select('id, title, caption, event_date, location, file_id, cover_file_id, created_at')
+      .order('created_at', { ascending: false })
+      .limit(6),
+    supabase
+      .from('activity_documentations')
+      .select('id, title, activity_date, location_name, dusun_name, cover_photo_id, created_at')
       .order('created_at', { ascending: false })
       .limit(6),
     supabase
@@ -367,16 +373,39 @@ export async function fetchDashboardSummary(): Promise<DashboardSummaryData> {
   // Sort activities by timestamp desc
   recentActivities.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
 
-  // Recent Documentations with photo count
-  const recentDocumentations: DashboardRecentDoc[] = rawMedia.slice(0, 3).map((m) => ({
-    id: m.id,
-    title: m.title || 'Dokumentasi Kegiatan',
-    event_date: m.event_date || null,
-    location: m.location || null,
-    cover_file_id: m.cover_file_id || m.file_id || null,
-    photo_count: 1,
-    created_at: m.created_at,
-  }))
+  // Recent Documentations with photo count (combine activity_documentations & legacy media_assets)
+  const rawActivityDocs = (activityDocsRes.data ?? []) as {
+    id: string
+    title: string
+    activity_date: string | null
+    location_name: string | null
+    dusun_name: string | null
+    cover_photo_id: string | null
+    created_at: string
+  }[]
+
+  const combinedDocs: DashboardRecentDoc[] = [
+    ...rawActivityDocs.map((a) => ({
+      id: a.id,
+      title: a.title || 'Dokumentasi Kegiatan',
+      event_date: a.activity_date || null,
+      location: a.dusun_name || a.location_name || null,
+      cover_file_id: a.cover_photo_id || null,
+      photo_count: a.cover_photo_id ? 1 : 0,
+      created_at: a.created_at,
+    })),
+    ...rawMedia.map((m) => ({
+      id: m.id,
+      title: m.title || 'Dokumentasi Kegiatan',
+      event_date: m.event_date || null,
+      location: m.location || null,
+      cover_file_id: m.cover_file_id || m.file_id || null,
+      photo_count: 1,
+      created_at: m.created_at,
+    })),
+  ]
+  combinedDocs.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+  const recentDocumentations: DashboardRecentDoc[] = combinedDocs.slice(0, 3)
 
   return {
     groupSettings: (groupSettingsRes.data as GroupSettings | null) ?? null,

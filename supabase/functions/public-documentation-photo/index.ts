@@ -2,7 +2,15 @@ import { corsHeaders, errorResponse } from '../_shared/cors.ts'
 import { getSupabaseAdmin } from '../_shared/supabaseAdmin.ts'
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
+const ALLOWED_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+])
 const MAX_SIGNED_URL_SECONDS = 300
 
 Deno.serve(async (req) => {
@@ -25,12 +33,11 @@ Deno.serve(async (req) => {
 
     const supabaseAdmin = getSupabaseAdmin()
 
-    // Security gate: verify the file belongs to a published media_asset
-    // Either as the primary file_id, cover_file_id, or in documentation_photos
+    // Security gate: verify the file belongs to a published media_asset OR published activity_documentation
     let isAuthorized = false
 
     if (assetId && UUID_REGEX.test(assetId)) {
-      // Fast path: check against specific asset
+      // Fast path: check against specific media_asset
       const { data: asset } = await supabaseAdmin
         .from('media_assets')
         .select('id, file_id, cover_file_id, publication_status')
@@ -42,7 +49,6 @@ Deno.serve(async (req) => {
         if (asset.file_id === fileId || asset.cover_file_id === fileId) {
           isAuthorized = true
         } else {
-          // Check documentation_photos
           const { data: photoRow } = await supabaseAdmin
             .from('documentation_photos')
             .select('id')
@@ -52,8 +58,32 @@ Deno.serve(async (req) => {
           if (photoRow) isAuthorized = true
         }
       }
+
+      // Fast path: check against specific activity_documentation
+      if (!isAuthorized) {
+        const { data: actDoc } = await supabaseAdmin
+          .from('activity_documentations')
+          .select('id, cover_photo_id, publication_status')
+          .eq('id', assetId)
+          .eq('publication_status', 'published')
+          .maybeSingle()
+
+        if (actDoc) {
+          if (actDoc.cover_photo_id === fileId) {
+            isAuthorized = true
+          } else {
+            const { data: actPhotoRow } = await supabaseAdmin
+              .from('activity_documentation_photos')
+              .select('id')
+              .eq('activity_id', assetId)
+              .eq('file_id', fileId)
+              .maybeSingle()
+            if (actPhotoRow) isAuthorized = true
+          }
+        }
+      }
     } else {
-      // Broad path: check if fileId appears in any published asset
+      // Broad path: check if fileId appears in any published media_asset
       const { data: assetByFile } = await supabaseAdmin
         .from('media_assets')
         .select('id')
@@ -64,7 +94,6 @@ Deno.serve(async (req) => {
       if (assetByFile) {
         isAuthorized = true
       } else {
-        // Check in documentation_photos of a published asset
         const { data: photoMatch } = await supabaseAdmin
           .from('documentation_photos')
           .select('asset_id, media_assets!inner(id, publication_status)')
@@ -72,6 +101,28 @@ Deno.serve(async (req) => {
           .eq('media_assets.publication_status', 'published')
           .maybeSingle()
         if (photoMatch) isAuthorized = true
+      }
+
+      // Broad path: check if fileId appears in any published activity_documentation
+      if (!isAuthorized) {
+        const { data: actCover } = await supabaseAdmin
+          .from('activity_documentations')
+          .select('id')
+          .eq('publication_status', 'published')
+          .eq('cover_photo_id', fileId)
+          .maybeSingle()
+
+        if (actCover) {
+          isAuthorized = true
+        } else {
+          const { data: actPhotoMatch } = await supabaseAdmin
+            .from('activity_documentation_photos')
+            .select('activity_id, activity_documentations!inner(id, publication_status)')
+            .eq('file_id', fileId)
+            .eq('activity_documentations.publication_status', 'published')
+            .maybeSingle()
+          if (actPhotoMatch) isAuthorized = true
+        }
       }
     }
 

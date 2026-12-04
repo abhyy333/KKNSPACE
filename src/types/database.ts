@@ -879,6 +879,8 @@ export interface ActivityDocumentation {
   updated_at: string
   photos?: ActivityDocumentationPhoto[]
   photo_count?: number
+  source_table?: 'activity_documentations' | 'media_assets'
+  source_category_label?: string | null
 }
 
 // -------------------------------------------------------------

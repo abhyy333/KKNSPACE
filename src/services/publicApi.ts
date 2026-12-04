@@ -386,10 +386,16 @@ export async function fetchHomePublicOverview(): Promise<HomePublicOverview> {
       console.warn('Gagal memuat galeri beranda via RPC, mencoba fallback:', err)
       return fetchPublicDocumentationListFallback({ limit: 3 }).catch(() => [])
     }),
-    supabase
-      .from('media_assets')
-      .select('id', { count: 'exact', head: true })
-      .eq('publication_status', 'published'),
+    supabase.rpc('get_public_documentation_count').then(async (res) => {
+      if (!res.error && typeof res.data === 'number') {
+        return { count: res.data, error: null }
+      }
+      const fallback = await supabase
+        .from('media_assets')
+        .select('id', { count: 'exact', head: true })
+        .eq('publication_status', 'published')
+      return { count: fallback.count ?? 0, error: fallback.error }
+    }),
   ])
 
   const firstError =

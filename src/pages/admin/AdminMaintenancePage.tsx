@@ -12,7 +12,13 @@ import {
   ShieldCheck,
   History,
   X,
+  Download,
+  Database,
 } from 'lucide-react'
+import {
+  downloadOperationalBackupJson,
+  downloadOperationalBackupXlsx,
+} from '@/services/dataBackupExport'
 import { Link } from 'react-router-dom'
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -42,6 +48,30 @@ export const AdminMaintenancePage: React.FC = () => {
   // Modals & Confirmation
   const [showConfirmModal, setShowConfirmModal] = useState(false)
   const [showPreviewModal, setShowPreviewModal] = useState(false)
+  const [exportingFormat, setExportingFormat] = useState<'xlsx' | 'json' | null>(null)
+
+  const handleExportBackup = async (format: 'xlsx' | 'json') => {
+    setExportingFormat(format)
+    try {
+      const manifest =
+        format === 'xlsx'
+          ? await downloadOperationalBackupXlsx()
+          : await downloadOperationalBackupJson()
+      toast({
+        title: `Ekspor Backup ${format.toUpperCase()} Berhasil`,
+        description: `${manifest.counts.programs} proker, ${manifest.counts.documentations} dokumentasi, ${manifest.counts.finance_transactions} transaksi keuangan dicadangkan.`,
+        variant: 'success',
+      })
+    } catch (err) {
+      toast({
+        title: 'Gagal Mengekspor Backup',
+        description: err instanceof Error ? err.message : 'Terjadi kesalahan saat ekspor data.',
+        variant: 'error',
+      })
+    } finally {
+      setExportingFormat(null)
+    }
+  }
 
   // Populate form from config once loaded
   useEffect(() => {
@@ -497,6 +527,52 @@ export const AdminMaintenancePage: React.FC = () => {
           </div>
         </Card>
       </form>
+
+      {/* Backup & Ekspor Data Operasional */}
+      <Card className="bg-white border-warm-300 shadow-subtle">
+        <CardHeader className="border-b border-warm-200 pb-3.5">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-sage-100 text-sage-700 flex items-center justify-center shrink-0">
+              <Database className="w-4 h-4" />
+            </div>
+            <div>
+              <CardTitle className="text-base font-serif">
+                Backup &amp; Ekspor Data Operasional
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Unduh cadangan terstruktur seluruh data KKN (Anggota, Proker, Milestone, Dokumentasi, Keuangan, Inventaris, Sponsor, dan Kontak).
+              </CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="p-4 sm:p-6 space-y-3">
+          <p className="text-xs text-charcoal-muted leading-relaxed">
+            Catatan keamanan: Ekspor XLSX/JSON mencadangkan seluruh data relasional dan metadata. File biner pada bucket privat <code className="text-[11px] bg-warm-100 px-1 rounded">kkn-private</code> (foto, video, dokumen) merupakan aset terpisah dan tidak ikut terunduh dalam file ini.
+          </p>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => handleExportBackup('xlsx')}
+              disabled={exportingFormat !== null}
+              className="gap-2 text-xs border-sage-300 text-sage-800 hover:bg-sage-50"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{exportingFormat === 'xlsx' ? 'Menyiapkan XLSX...' : 'Ekspor Rekap XLSX'}</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => handleExportBackup('json')}
+              disabled={exportingFormat !== null}
+              className="gap-2 text-xs border-warm-300 text-charcoal hover:bg-warm-100"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{exportingFormat === 'json' ? 'Menyiapkan JSON...' : 'Ekspor Snapshot JSON'}</span>
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Confirmation Modal */}
       {showConfirmModal && (

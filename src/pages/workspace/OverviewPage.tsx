@@ -15,6 +15,7 @@ import { ConfirmDialog } from '@/components/ui/dialog'
 import { useToast } from '@/components/ui/toast'
 import { useAuth } from '@/hooks/useAuth'
 import { AnnouncementModal } from '@/components/workspace/AnnouncementModal'
+import { DailyActivityFormModal } from '@/components/workspace/DailyActivityFormModal'
 import { PoskoOperationsSummaryCard } from '@/components/workspace/PoskoOperationsSummaryCard'
 import { fetchTeamDirectory } from '@/services/membersApi'
 import {
@@ -25,6 +26,7 @@ import {
   type AnnouncementFormInput,
 } from '@/services/dashboardApi'
 import type {
+  ActivityDocumentation,
   Announcement,
   KknRole,
   TaskItem,
@@ -36,6 +38,7 @@ import {
   ArrowRight,
   Award,
   Calendar,
+  Camera,
   CheckSquare,
   Clock,
   DollarSign,
@@ -43,6 +46,7 @@ import {
   Image as ImageIcon,
   MapPin,
   Megaphone,
+  Wallet,
   Plus,
   RefreshCw,
   Trash2,
@@ -343,6 +347,11 @@ export const OverviewPage: React.FC = () => {
     return map
   }, [data?.taskAssignees, memberMap])
 
+  const canCreateDocumentation = Boolean(user) && !(membership?.role === 'dpl' && !isSuperAdmin)
+  const canViewFinance = Boolean(user && (isSuperAdmin || membership?.status === 'active'))
+  const [docFormOpen, setDocFormOpen] = useState(false)
+  const [recentSavedDoc, setRecentSavedDoc] = useState<ActivityDocumentation | null>(null)
+
   const canCreateAnnouncement =
     isSuperAdmin ||
     membership?.role === 'ketua' ||
@@ -498,6 +507,70 @@ export const OverviewPage: React.FC = () => {
           </Button>
         </div>
       </div>
+
+      {/* Quick Action Shortcuts */}
+      {(canCreateDocumentation || canViewFinance) && (
+        <div className="flex flex-wrap items-center gap-3">
+          {canCreateDocumentation && (
+            <button
+              type="button"
+              onClick={() => setDocFormOpen(true)}
+              className="w-full sm:w-auto inline-flex items-center gap-3 rounded-xl border border-sage-700/20 bg-white px-3.5 py-2.5 text-left shadow-sm transition-colors hover:border-sage-700 hover:bg-sage-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-700"
+            >
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-sage-700 text-white">
+                <Camera className="h-4 w-4" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-xs font-semibold text-charcoal">
+                  Tambah Dokumentasi
+                </span>
+                <span className="block text-[11px] text-charcoal-muted">
+                  Catat kegiatan dan unggah foto
+                </span>
+              </span>
+            </button>
+          )}
+
+          {canViewFinance && (
+            <Link
+              to="/workspace/finance"
+              className="w-full sm:w-auto inline-flex items-center justify-between gap-3 rounded-xl border border-sage-700/20 bg-white px-3.5 py-2.5 text-left shadow-sm transition-colors hover:border-sage-700 hover:bg-sage-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-700"
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-sage-700 text-white">
+                  <Wallet className="h-4 w-4" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-xs font-semibold text-charcoal">
+                    Keuangan KKN
+                  </span>
+                  <span className="block text-[11px] text-charcoal-muted">
+                    Lihat kas, pemasukan, dan pengeluaran tim.
+                  </span>
+                </span>
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-md border border-sage-700/25 bg-sage-50 px-2.5 py-1 text-[11px] font-semibold text-sage-800 shrink-0">
+                <span>Buka Keuangan</span>
+                <ArrowRight className="h-3 w-3" />
+              </span>
+            </Link>
+          )}
+
+          {recentSavedDoc && (
+            <div className="inline-flex items-center gap-2 rounded-lg border border-sage-200 bg-sage-50 px-3 py-1.5 text-xs text-sage-900">
+              <span className="truncate max-w-[220px]">
+                Tersimpan: <strong>{recentSavedDoc.title}</strong>
+              </span>
+              <Link
+                to="/workspace/documentation"
+                className="font-semibold text-sage-700 underline underline-offset-2 hover:text-sage-900 shrink-0"
+              >
+                Lihat Dokumentasi
+              </Link>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Real-time Status Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -1160,6 +1233,14 @@ export const OverviewPage: React.FC = () => {
         variant="destructive"
         isLoading={deleteMutation.isPending}
       />
+
+      {canCreateDocumentation && (
+        <DailyActivityFormModal
+          open={docFormOpen}
+          onClose={() => setDocFormOpen(false)}
+          onSaved={(saved) => setRecentSavedDoc(saved)}
+        />
+      )}
     </div>
   )
 }

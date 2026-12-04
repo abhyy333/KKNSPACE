@@ -12,22 +12,28 @@ import { useToast } from '@/components/ui/toast'
 import { useAuth } from '@/hooks/useAuth'
 import { fetchOfficialKknMembers, fetchWorkspaceMembers } from '@/services/dashboardApi'
 import { fetchProgramsBundle } from '@/services/programsApi'
-import { formatBytes, getPrivateFileSignedUrl } from '@/services/storageApi'
+import { getPrivateFileSignedUrl } from '@/services/storageApi'
 import {
-  buildKknDateRange,
+  loadOfflineDocDrafts,
+  removeOfflineDocDraft,
+  syncPendingOfflineDocDrafts,
+  type OfflineDocDraft,
+} from '@/services/offlineDocDrafts'
+import {
+  CATEGORY_LABELS,
+  DailyActivityFormModal,
+} from '@/components/workspace/DailyActivityFormModal'
+import {
+  addDaysToDateKey,
   computeKknDayNumber,
-  createDailyActivityWithMedia,
   deleteDailyActivity,
   fetchDailyActivities,
   fetchOfficialKknDateRange,
   formatIndonesianDate,
   getLocalDateKey,
   removeDailyActivityMedia,
-  updateDailyActivityWithMedia,
-  type DailyActivityFormInput,
 } from '@/services/dailyDocumentationApi'
 import type {
-  ActivityDocCategory,
   ActivityDocumentation,
   ActivityDocumentationPhoto,
   PublicationStatus,
@@ -37,6 +43,8 @@ import {
   AlertCircle,
   Calendar,
   Camera,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Edit3,
   Eye,
@@ -44,25 +52,16 @@ import {
   Filter,
   FolderKanban,
   Image as ImageIcon,
-  Loader2,
   MapPin,
   Plus,
   RefreshCw,
   Search,
   Trash2,
-  Upload,
   UserCheck,
   Users,
+  WifiOff,
   X,
 } from 'lucide-react'
-
-const CATEGORY_LABELS: Record<ActivityDocCategory, string> = {
-  program_kerja: 'Program Kerja',
-  observasi_survei: 'Observasi & Survei',
-  kegiatan_desa: 'Kegiatan Desa',
-  sosialisasi: 'Sosialisasi',
-  lainnya: 'Lainnya',
-}
 
 const PUB_META: Record<PublicationStatus, { label: string; variant: 'outline' | 'success' | 'secondary' }> = {
   draft: { label: 'Internal (Draf)', variant: 'outline' },
@@ -122,14 +121,32 @@ const MediaThumbnail: React.FC<{
   )
 }
 
-interface DayGroup {
-  dateKey: string
-  dayNumber: number | null
-  formattedDate: string
-  activities: ActivityDocumentation[]
+const WEEKDAY_LABELS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min']
+
+function parseMonthFromDateKey(dateKey: string): { year: number; month: number } {
+  const [y, m] = dateKey.split('-').map((n) => Number(n))
+  return { year: y || 2026, month: m || 1 }
 }
 
-const INITIAL_DAYS_LIMIT = 14
+function getMonthBounds(year: number, month: number) {
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  const monthKey = `${year}-${String(month).padStart(2, '0')}`
+  return {
+    monthKey,
+    daysInMonth,
+    startDate: `${monthKey}-01`,
+    endDate: `${monthKey}-${String(daysInMonth).padStart(2, '0')}`,
+  }
+}
+
+function formatMonthYearIndonesian(year: number, month: number): string {
+  const dt = new Date(Date.UTC(year, month - 1, 1))
+  return dt.toLocaleDateString('id-ID', {
+    timeZone: 'UTC',
+    month: 'long',
+    year: 'numeric',
+  })
+}
 
 export const DocumentationWorkspacePage: React.FC = () => {
   const queryClient = useQueryClient()
@@ -141,21 +158,81 @@ export const DocumentationWorkspacePage: React.FC = () => {
     isSuperAdmin || membership?.role === 'ketua' || membership?.role === 'sekretaris'
   const isReadOnlyRole = membership?.role === 'dpl' && !isSuperAdmin
 
+  // Calendar state (local Indonesia YYYY-MM-DD, zero UTC drift)
+  const initialTodayKey = getLocalDateKey('Asia/Makassar')
+  const [activeMonth, setActiveMonth] = useState<{ year: number; month: number }>(() =>
+    parseMonthFromDateKey(initialTodayKey)
+  )
+  const [selectedDate, setSelectedDate] = useState<string>(initialTodayKey)
+
   // Filters
   const [searchTerm, setSearchTerm] = useState('')
   const [dateFilter, setDateFilter] = useState('')
   const [dayNumberFilter, setDayNumberFilter] = useState('')
-  const [monthFilter, setMonthFilter] = useState('')
   const [programFilter, setProgramFilter] = useState(searchParams.get('programId') ?? '')
   const [categoryFilter, setCategoryFilter] = useState<string>('')
   const [picFilter, setPicFilter] = useState('')
   const [memberFilter, setMemberFilter] = useState('')
-  const [showEmptyDays, setShowEmptyDays] = useState(true)
   const [showFiltersPanel, setShowFiltersPanel] = useState(false)
-  const [visibleDaysLimit, setVisibleDaysLimit] = useState(INITIAL_DAYS_LIMIT)
+
+  // Offline Draft Sync State
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  )
+  const [offlineDrafts, setOfflineDrafts] = useState<OfflineDocDraft[]>(() =>
+    loadOfflineDocDrafts()
+  )
+  const [isSyncingDrafts, setIsSyncingDrafts] = useState(false)
+
+  const handleSyncOfflineDrafts = async () => {
+    if (!navigator.onLine || isSyncingDrafts) return
+    const current = loadOfflineDocDrafts()
+    if (current.length === 0) return
+    setIsSyncingDrafts(true)
+    try {
+      const res = await syncPendingOfflineDocDrafts()
+      setOfflineDrafts(res.remaining)
+      if (res.syncedCount > 0) {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['workspace', 'daily-activities'] }),
+          queryClient.invalidateQueries({ queryKey: ['workspace', 'dashboard'] }),
+          queryClient.invalidateQueries({ queryKey: ['public', 'docs'] }),
+        ])
+        toast({
+          title: 'Draf Offline Tersinkron',
+          description: `${res.syncedCount} draf dokumentasi berhasil disinkronkan ke server.`,
+          variant: 'success',
+        })
+      }
+      if (res.failedCount > 0) {
+        toast({
+          title: 'Sebagian Draf Gagal Disinkronkan',
+          description: `${res.failedCount} draf masih disimpan lokal untuk dicoba ulang.`,
+          variant: 'error',
+        })
+      }
+    } finally {
+      setIsSyncingDrafts(false)
+    }
+  }
+
+  useEffect(() => {
+    const onOnline = () => {
+      setIsOnline(true)
+      void handleSyncOfflineDrafts()
+    }
+    const onOffline = () => setIsOnline(false)
+    window.addEventListener('online', onOnline)
+    window.addEventListener('offline', onOffline)
+    return () => {
+      window.removeEventListener('online', onOnline)
+      window.removeEventListener('offline', onOffline)
+    }
+  }, [])
 
   // Modals
   const [formOpen, setFormOpen] = useState(false)
+  const [presetDate, setPresetDate] = useState<string | undefined>(undefined)
   const [editingActivity, setEditingActivity] = useState<ActivityDocumentation | null>(null)
   const [detailActivity, setDetailActivity] = useState<ActivityDocumentation | null>(null)
   const [deletingActivity, setDeletingActivity] = useState<ActivityDocumentation | null>(null)
@@ -165,23 +242,6 @@ export const DocumentationWorkspacePage: React.FC = () => {
     initialIndex: number
   }>({ open: false, items: [], initialIndex: 0 })
 
-  // Form state
-  const [title, setTitle] = useState('')
-  const [activityDate, setActivityDate] = useState(() => getLocalDateKey('Asia/Makassar'))
-  const [startTime, setStartTime] = useState('')
-  const [endTime, setEndTime] = useState('')
-  const [locationName, setLocationName] = useState('')
-  const [dusunName, setDusunName] = useState('')
-  const [category, setCategory] = useState<ActivityDocCategory>('program_kerja')
-  const [workProgramId, setWorkProgramId] = useState('')
-  const [picUserId, setPicUserId] = useState('')
-  const [involvedMemberIds, setInvolvedMemberIds] = useState<string[]>([])
-  const [description, setDescription] = useState('')
-  const [results, setResults] = useState('')
-  const [publicationStatus, setPublicationStatus] = useState<PublicationStatus>('published')
-  const [stagedFiles, setStagedFiles] = useState<File[]>([])
-  const [formError, setFormError] = useState<string | null>(null)
-
   useEffect(() => {
     const paramProgramId = searchParams.get('programId')
     if (paramProgramId && paramProgramId !== programFilter) {
@@ -189,11 +249,36 @@ export const DocumentationWorkspacePage: React.FC = () => {
     }
   }, [searchParams, programFilter])
 
-  const { data: dateConfig } = useQuery({
+  const {
+    data: dateConfig,
+  } = useQuery({
     queryKey: ['workspace', 'kkn-date-range'],
     queryFn: fetchOfficialKknDateRange,
     staleTime: 120_000,
   })
+
+  const todayDateKey = getLocalDateKey(dateConfig?.timezone || 'Asia/Makassar')
+  const { monthKey: activeMonthKey, daysInMonth, startDate: monthStartDate, endDate: monthEndDate } =
+    useMemo(() => getMonthBounds(activeMonth.year, activeMonth.month), [activeMonth])
+
+  const hasActiveFilters = Boolean(
+    searchTerm.trim() ||
+      dateFilter ||
+      dayNumberFilter ||
+      programFilter ||
+      categoryFilter ||
+      picFilter ||
+      memberFilter
+  )
+
+  const hasCrossMonthFilter = Boolean(
+    searchTerm.trim() ||
+      dayNumberFilter.trim() ||
+      programFilter ||
+      categoryFilter ||
+      picFilter ||
+      memberFilter
+  )
 
   const {
     data: activities = [],
@@ -203,8 +288,13 @@ export const DocumentationWorkspacePage: React.FC = () => {
     refetch,
     isFetching,
   } = useQuery({
-    queryKey: ['workspace', 'daily-activities'],
-    queryFn: () => fetchDailyActivities(),
+    queryKey: hasCrossMonthFilter
+      ? ['workspace', 'daily-activities', 'filtered', programFilter || 'all']
+      : ['workspace', 'daily-activities', activeMonthKey],
+    queryFn: () =>
+      hasCrossMonthFilter
+        ? fetchDailyActivities({ workProgramId: programFilter || undefined })
+        : fetchDailyActivities({ startDate: monthStartDate, endDate: monthEndDate }),
     staleTime: 30_000,
   })
 
@@ -243,17 +333,6 @@ export const DocumentationWorkspacePage: React.FC = () => {
   const kknStartDate = dateConfig?.startDate ?? null
   const kknEndDate = dateConfig?.endDate ?? null
 
-  const hasActiveFilters = Boolean(
-    searchTerm.trim() ||
-      dateFilter ||
-      dayNumberFilter ||
-      monthFilter ||
-      programFilter ||
-      categoryFilter ||
-      picFilter ||
-      memberFilter
-  )
-
   const filteredActivities = useMemo(() => {
     const q = searchTerm.trim().toLowerCase()
     const dayNumTarget = dayNumberFilter.trim() ? Number(dayNumberFilter.trim()) : null
@@ -264,7 +343,6 @@ export const DocumentationWorkspacePage: React.FC = () => {
         if (!hay.includes(q)) return false
       }
       if (dateFilter && act.activity_date !== dateFilter) return false
-      if (monthFilter && !act.activity_date.startsWith(monthFilter)) return false
       if (dayNumTarget !== null && Number.isFinite(dayNumTarget)) {
         const dNum = computeKknDayNumber(act.activity_date, kknStartDate)
         if (dNum !== dayNumTarget) return false
@@ -279,7 +357,6 @@ export const DocumentationWorkspacePage: React.FC = () => {
     activities,
     searchTerm,
     dateFilter,
-    monthFilter,
     dayNumberFilter,
     programFilter,
     categoryFilter,
@@ -288,139 +365,99 @@ export const DocumentationWorkspacePage: React.FC = () => {
     kknStartDate,
   ])
 
-  const dayGroups = useMemo<DayGroup[]>(() => {
-    const byDate = new Map<string, ActivityDocumentation[]>()
+  const activitiesByDate = useMemo(() => {
+    const map = new Map<string, ActivityDocumentation[]>()
     for (const act of filteredActivities) {
-      const list = byDate.get(act.activity_date) ?? []
+      const list = map.get(act.activity_date) ?? []
       list.push(act)
-      byDate.set(act.activity_date, list)
+      map.set(act.activity_date, list)
     }
+    return map
+  }, [filteredActivities])
 
-    const allDatesSet = new Set<string>(byDate.keys())
-
-    // Populate official KKN calendar days if not narrowed to only filled days or specific filters
-    if (showEmptyDays && !hasActiveFilters && kknStartDate && kknEndDate) {
-      for (const dk of buildKknDateRange(kknStartDate, kknEndDate)) {
-        allDatesSet.add(dk)
-      }
+  const calendarCells = useMemo(() => {
+    const firstDow = (new Date(Date.UTC(activeMonth.year, activeMonth.month - 1, 1)).getUTCDay() + 6) % 7
+    const cells: Array<{ dateKey: string; dayOfMonth: number; dayNumber: number | null } | null> = []
+    for (let i = 0; i < firstDow; i++) cells.push(null)
+    for (let day = 1; day <= daysInMonth; day++) {
+      const dateKey = `${activeMonthKey}-${String(day).padStart(2, '0')}`
+      cells.push({
+        dateKey,
+        dayOfMonth: day,
+        dayNumber: computeKknDayNumber(dateKey, kknStartDate),
+      })
     }
+    return cells
+  }, [activeMonth.year, activeMonth.month, daysInMonth, activeMonthKey, kknStartDate])
 
-    const sortedDates = Array.from(allDatesSet).sort((a, b) => a.localeCompare(b))
-    return sortedDates.map((dateKey) => ({
-      dateKey,
-      dayNumber: computeKknDayNumber(dateKey, kknStartDate),
-      formattedDate: formatIndonesianDate(dateKey),
-      activities: byDate.get(dateKey) ?? [],
-    }))
-  }, [filteredActivities, showEmptyDays, hasActiveFilters, kknStartDate, kknEndDate])
+  const selectedDayActivities = activitiesByDate.get(selectedDate) ?? []
+  const selectedDayNumber = computeKknDayNumber(selectedDate, kknStartDate)
 
-  const visibleDayGroups = useMemo(() => {
-    if (hasActiveFilters) return dayGroups
-    return dayGroups.slice(0, visibleDaysLimit)
-  }, [dayGroups, hasActiveFilters, visibleDaysLimit])
+  const matchingDatesSummary = useMemo(() => {
+    if (!hasActiveFilters) return []
+    return Array.from(activitiesByDate.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([dateKey, list]) => ({ dateKey, count: list.length }))
+  }, [hasActiveFilters, activitiesByDate])
 
-  const availableMonths = useMemo(() => {
-    const months = new Set<string>()
-    for (const act of activities) {
-      months.add(act.activity_date.slice(0, 7))
-    }
-    if (kknStartDate && kknEndDate) {
-      for (const dk of buildKknDateRange(kknStartDate, kknEndDate)) {
-        months.add(dk.slice(0, 7))
-      }
-    }
-    return Array.from(months).sort()
-  }, [activities, kknStartDate, kknEndDate])
+  const selectDateAndSyncMonth = (dateKey: string) => {
+    setSelectedDate(dateKey)
+    setActiveMonth(parseMonthFromDateKey(dateKey))
+  }
 
-  const openCreateModal = (presetDate?: string) => {
+  const goToPrevMonth = () => {
+    const next =
+      activeMonth.month === 1
+        ? { year: activeMonth.year - 1, month: 12 }
+        : { year: activeMonth.year, month: activeMonth.month - 1 }
+    setActiveMonth(next)
+    const nextBounds = getMonthBounds(next.year, next.month)
+    setSelectedDate(
+      todayDateKey.startsWith(nextBounds.monthKey) ? todayDateKey : nextBounds.startDate
+    )
+  }
+
+  const goToNextMonth = () => {
+    const next =
+      activeMonth.month === 12
+        ? { year: activeMonth.year + 1, month: 1 }
+        : { year: activeMonth.year, month: activeMonth.month + 1 }
+    setActiveMonth(next)
+    const nextBounds = getMonthBounds(next.year, next.month)
+    setSelectedDate(
+      todayDateKey.startsWith(nextBounds.monthKey) ? todayDateKey : nextBounds.startDate
+    )
+  }
+
+  const goToToday = () => {
+    selectDateAndSyncMonth(todayDateKey)
+  }
+
+  const openCreateModal = (nextPresetDate?: string) => {
     setEditingActivity(null)
-    setTitle('')
-    setActivityDate(presetDate || getLocalDateKey(dateConfig?.timezone || 'Asia/Makassar'))
-    setStartTime('')
-    setEndTime('')
-    setLocationName('')
-    setDusunName('')
-    setCategory('program_kerja')
-    setWorkProgramId(programFilter || '')
-    setPicUserId(user?.id || '')
-    setInvolvedMemberIds(user?.id ? [user.id] : [])
-    setDescription('')
-    setResults('')
-    setPublicationStatus(isLeadOrAdmin ? 'published' : 'draft')
-    setStagedFiles([])
-    setFormError(null)
+    setPresetDate(nextPresetDate)
     setFormOpen(true)
   }
 
   const openEditModal = (act: ActivityDocumentation) => {
     setEditingActivity(act)
-    setTitle(act.title)
-    setActivityDate(act.activity_date)
-    setStartTime(act.start_time ?? '')
-    setEndTime(act.end_time ?? '')
-    setLocationName(act.location_name)
-    setDusunName(act.dusun_name ?? '')
-    setCategory(act.category)
-    setWorkProgramId(act.work_program_id ?? '')
-    setPicUserId(act.pic_user_id ?? act.created_by ?? '')
-    setInvolvedMemberIds(act.involved_member_ids ?? [])
-    setDescription(act.description)
-    setResults(act.results ?? '')
-    setPublicationStatus(act.publication_status)
-    setStagedFiles([])
-    setFormError(null)
+    setPresetDate(undefined)
     setFormOpen(true)
   }
-
-  const saveMutation = useMutation({
-    mutationFn: async () => {
-      const payload: DailyActivityFormInput = {
-        title,
-        activity_date: activityDate,
-        start_time: startTime || undefined,
-        end_time: endTime || undefined,
-        location_name: locationName,
-        dusun_name: dusunName || undefined,
-        category,
-        work_program_id: workProgramId || undefined,
-        pic_user_id: picUserId || undefined,
-        involved_member_ids: involvedMemberIds,
-        description,
-        results: results || undefined,
-        publication_status: publicationStatus,
-      }
-      if (editingActivity) {
-        return updateDailyActivityWithMedia(
-          editingActivity.id,
-          payload,
-          stagedFiles,
-          isLeadOrAdmin
-        )
-      }
-      return createDailyActivityWithMedia(payload, stagedFiles, isLeadOrAdmin)
-    },
-    onSuccess: async () => {
-      setFormOpen(false)
-      setEditingActivity(null)
-      setStagedFiles([])
-      await queryClient.invalidateQueries({ queryKey: ['workspace', 'daily-activities'] })
-      toast({
-        title: editingActivity ? 'Dokumentasi Diperbarui' : 'Dokumentasi Kegiatan Ditambahkan',
-        description: 'Kronologi aktivitas KKN berhasil disimpan.',
-        variant: 'success',
-      })
-    },
-    onError: (err) => {
-      setFormError(err instanceof Error ? err.message : 'Gagal menyimpan dokumentasi.')
-    },
-  })
 
   const deleteMutation = useMutation({
     mutationFn: deleteDailyActivity,
     onSuccess: async () => {
       setDeletingActivity(null)
       setDetailActivity(null)
-      await queryClient.invalidateQueries({ queryKey: ['workspace', 'daily-activities'] })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['workspace', 'daily-activities'] }),
+        queryClient.invalidateQueries({ queryKey: ['workspace', 'dashboard'] }),
+        queryClient.invalidateQueries({ queryKey: ['public', 'docs'] }),
+        queryClient.invalidateQueries({ queryKey: ['public', 'doc-categories'] }),
+        queryClient.invalidateQueries({ queryKey: ['public', 'doc-detail'] }),
+        queryClient.invalidateQueries({ queryKey: ['public', 'home-overview'] }),
+      ])
       toast({
         title: 'Dokumentasi Dihapus',
         description: 'Kegiatan dihapus dengan pemeriksaan keamanan referensi media.',
@@ -439,7 +476,12 @@ export const DocumentationWorkspacePage: React.FC = () => {
   const removePhotoMutation = useMutation({
     mutationFn: removeDailyActivityMedia,
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['workspace', 'daily-activities'] })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['workspace', 'daily-activities'] }),
+        queryClient.invalidateQueries({ queryKey: ['workspace', 'dashboard'] }),
+        queryClient.invalidateQueries({ queryKey: ['public', 'docs'] }),
+        queryClient.invalidateQueries({ queryKey: ['public', 'doc-detail'] }),
+      ])
       toast({ title: 'Media Dihapus', variant: 'success' })
     },
     onError: (err) => {
@@ -452,6 +494,7 @@ export const DocumentationWorkspacePage: React.FC = () => {
   })
 
   const canModifyActivity = (act: ActivityDocumentation) => {
+    if (act.source_table === 'media_assets') return false
     if (isReadOnlyRole) return false
     if (isLeadOrAdmin) return true
     return Boolean(user?.id && (act.created_by === user.id || act.pic_user_id === user.id))
@@ -477,7 +520,6 @@ export const DocumentationWorkspacePage: React.FC = () => {
     setSearchTerm('')
     setDateFilter('')
     setDayNumberFilter('')
-    setMonthFilter('')
     setProgramFilter('')
     setCategoryFilter('')
     setPicFilter('')
@@ -486,12 +528,6 @@ export const DocumentationWorkspacePage: React.FC = () => {
       searchParams.delete('programId')
       setSearchParams(searchParams, { replace: true })
     }
-  }
-
-  const toggleMemberSelection = (uid: string) => {
-    setInvolvedMemberIds((prev) =>
-      prev.includes(uid) ? prev.filter((id) => id !== uid) : [...prev, uid]
-    )
   }
 
   return (
@@ -530,6 +566,51 @@ export const DocumentationWorkspacePage: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Offline / Pending Draft Sync Banner */}
+      {(!isOnline || offlineDrafts.length > 0) && (
+        <div
+          className={`rounded-xl border px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 ${
+            !isOnline
+              ? 'border-amber-200 bg-amber-50 text-amber-900'
+              : 'border-sage-200 bg-sage-50 text-sage-900'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {!isOnline && <WifiOff className="h-4 w-4 shrink-0 text-amber-700" />}
+            <span>
+              {!isOnline
+                ? `Mode Offline aktif. ${offlineDrafts.length} draf menunggu sinkronisasi.`
+                : `${offlineDrafts.length} draf offline menunggu sinkronisasi ke server.`}
+            </span>
+          </div>
+          {isOnline && offlineDrafts.length > 0 && (
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleSyncOfflineDrafts}
+                disabled={isSyncingDrafts}
+                className="h-7 px-2.5 text-[11px] bg-sage-700 text-white"
+              >
+                {isSyncingDrafts ? 'Menyinkronkan...' : 'Sinkronkan Sekarang'}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  for (const d of offlineDrafts) removeOfflineDocDraft(d.clientDraftId)
+                  setOfflineDrafts([])
+                }}
+                className="h-7 px-2 text-[11px] text-red-700"
+              >
+                Hapus Draf
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Summary & Search/Filter Bar */}
       <div className="space-y-3">
@@ -592,7 +673,11 @@ export const DocumentationWorkspacePage: React.FC = () => {
                 <Input
                   type="date"
                   value={dateFilter}
-                  onChange={(e) => setDateFilter(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    setDateFilter(val)
+                    if (val) selectDateAndSyncMonth(val)
+                  }}
                   className="h-8 text-xs bg-white"
                 />
               </div>
@@ -603,24 +688,16 @@ export const DocumentationWorkspacePage: React.FC = () => {
                   min={1}
                   placeholder="Contoh: 1"
                   value={dayNumberFilter}
-                  onChange={(e) => setDayNumberFilter(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    setDayNumberFilter(val)
+                    const num = Number(val)
+                    if (val.trim() && Number.isFinite(num) && num >= 1 && kknStartDate) {
+                      selectDateAndSyncMonth(addDaysToDateKey(kknStartDate, Math.floor(num) - 1))
+                    }
+                  }}
                   className="h-8 text-xs bg-white"
                 />
-              </div>
-              <div>
-                <label className="text-[11px] font-medium text-charcoal block mb-1">Bulan</label>
-                <select
-                  value={monthFilter}
-                  onChange={(e) => setMonthFilter(e.target.value)}
-                  className="w-full h-8 rounded-md border border-warm-300 bg-white px-2.5 text-xs text-charcoal"
-                >
-                  <option value="">Semua Bulan</option>
-                  {availableMonths.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
               </div>
               <div>
                 <label className="text-[11px] font-medium text-charcoal block mb-1">Jenis Kegiatan</label>
@@ -667,35 +744,13 @@ export const DocumentationWorkspacePage: React.FC = () => {
                   ))}
                 </select>
               </div>
-              <div className="sm:col-span-2 flex items-end pb-1">
-                <label className="inline-flex items-center gap-2 text-xs text-charcoal cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={showEmptyDays}
-                    onChange={(e) => setShowEmptyDays(e.target.checked)}
-                    className="rounded border-warm-400 text-sage-600 focus:ring-sage-500"
-                  />
-                  <span>Tampilkan hari tanpa dokumentasi (menjaga kronologi hari tetap utuh)</span>
-                </label>
-              </div>
             </CardContent>
           </Card>
         )}
       </div>
 
-      {/* Chronological Timeline */}
-      {isLoading ? (
-        <div className="space-y-4">
-          {[1, 2, 3].map((i) => (
-            <Card key={i}>
-              <CardContent className="p-5 space-y-3">
-                <Skeleton className="h-5 w-48" />
-                <Skeleton className="h-20 w-full" />
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      ) : isError ? (
+      {/* Monthly Calendar & Selected-Date Detail */}
+      {isError ? (
         <Card className="border-red-200 bg-red-50/40">
           <CardContent className="p-6 flex items-center justify-between gap-4">
             <div className="flex items-start gap-3">
@@ -712,219 +767,361 @@ export const DocumentationWorkspacePage: React.FC = () => {
             </Button>
           </CardContent>
         </Card>
-      ) : visibleDayGroups.length === 0 ? (
-        <Card>
-          <CardContent className="p-10 text-center space-y-2.5">
-            <Camera className="h-8 w-8 text-warm-400 mx-auto" />
-            <h3 className="text-sm font-semibold text-charcoal">
-              {hasActiveFilters
-                ? 'Tidak ada dokumentasi kegiatan yang cocok dengan filter'
-                : 'Belum ada dokumentasi kegiatan harian'}
-            </h3>
-            <p className="text-xs text-charcoal-muted max-w-md mx-auto">
-              Catat aktivitas harian KKN beserta foto, video, penanggung jawab, dan keterkaitannya dengan program kerja.
-            </p>
-          </CardContent>
-        </Card>
       ) : (
         <div className="space-y-5">
-          {visibleDayGroups.map((group) => {
-            const dayBadge =
-              group.dayNumber !== null && group.dayNumber >= 1
-                ? `Hari ${group.dayNumber}`
-                : group.dayNumber !== null
-                  ? `Pra-KKN (H${group.dayNumber})`
-                  : 'Tanggal Kegiatan'
-
-            return (
-              <section key={group.dateKey} className="space-y-2.5">
-                {/* Day Header */}
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warm-300 bg-warm-50 px-4 py-2.5">
-                  <div className="flex items-center gap-2.5 flex-wrap">
-                    <Badge variant="success" className="text-xs font-semibold px-2.5 py-0.5">
-                      {dayBadge}
-                    </Badge>
-                    <h2 className="text-sm font-serif font-semibold text-charcoal">
-                      {group.formattedDate}
-                    </h2>
-                    <span className="text-[11px] font-mono text-charcoal-muted">
-                      ({group.dateKey})
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] text-charcoal-muted">
-                      {group.activities.length} kegiatan
-                    </span>
-                    {!isReadOnlyRole && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => openCreateModal(group.dateKey)}
-                        className="h-7 px-2.5 text-[11px] gap-1"
-                      >
-                        <Plus className="h-3 w-3" />
-                        <span>Catat di Hari Ini</span>
-                      </Button>
-                    )}
-                  </div>
+          {/* Monthly Calendar Card */}
+          <Card className="border-warm-200 bg-white">
+            <CardContent className="p-4 sm:p-5 space-y-4">
+              {/* Calendar Header */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <Calendar className="h-4 w-4 text-sage-700" />
+                  <h2 className="text-base sm:text-lg font-serif font-semibold text-charcoal capitalize">
+                    {formatMonthYearIndonesian(activeMonth.year, activeMonth.month)}
+                  </h2>
+                  {isLoading && (
+                    <span className="text-[11px] text-charcoal-muted">Memuat...</span>
+                  )}
                 </div>
 
-                {/* Day Activities or Empty Day Notice */}
-                {group.activities.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-warm-300 bg-white/60 px-4 py-4 text-xs text-charcoal-muted flex items-center justify-between">
-                    <span>Belum ada dokumentasi kegiatan pada hari ini.</span>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={goToPrevMonth}
+                    className="h-8 w-8 p-0"
+                    aria-label="Bulan sebelumnya"
+                    title="Bulan sebelumnya"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={goToToday}
+                    className="h-8 px-2.5 text-xs"
+                  >
+                    Hari Ini
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={goToNextMonth}
+                    className="h-8 w-8 p-0"
+                    aria-label="Bulan berikutnya"
+                    title="Bulan berikutnya"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+
+              {/* Weekday Labels */}
+              <div className="grid grid-cols-7 gap-1 sm:gap-1.5 text-center">
+                {WEEKDAY_LABELS.map((label) => (
+                  <div
+                    key={label}
+                    className="py-1 text-[11px] font-medium text-charcoal-muted uppercase tracking-wide"
+                  >
+                    {label}
                   </div>
-                ) : (
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 pl-0 sm:pl-2">
-                    {group.activities.map((act) => {
-                      const pic = act.pic_user_id ? memberMap.get(act.pic_user_id) : null
-                      const linkedProgramTitle = act.work_program_id
-                        ? programMap.get(act.work_program_id)
-                        : null
-                      const mediaList = act.photos ?? []
+                ))}
 
-                      return (
-                        <Card key={act.id} className="flex flex-col overflow-hidden">
-                          <CardContent className="p-4 flex-1 flex flex-col gap-3">
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="space-y-1 min-w-0">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <Badge variant="outline" className="text-[10px]">
-                                    {CATEGORY_LABELS[act.category] || act.category}
-                                  </Badge>
-                                  <Badge
-                                    variant={PUB_META[act.publication_status].variant}
-                                    className="text-[10px]"
-                                  >
-                                    {PUB_META[act.publication_status].label}
-                                  </Badge>
-                                  {linkedProgramTitle && (
-                                    <Link
-                                      to={`/workspace/programs?programId=${act.work_program_id}`}
-                                      className="inline-flex items-center gap-1 rounded-full bg-sage-100 px-2 py-0.5 text-[10px] font-medium text-sage-800 hover:bg-sage-200 transition-colors"
-                                    >
-                                      <FolderKanban className="h-2.5 w-2.5" />
-                                      <span className="truncate max-w-[160px]">{linkedProgramTitle}</span>
-                                    </Link>
-                                  )}
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => setDetailActivity(act)}
-                                  className="text-left text-sm font-semibold text-charcoal hover:text-sage-700 hover:underline block"
+                {/* Calendar Date Cells */}
+                {calendarCells.map((cell, idx) => {
+                  if (!cell) {
+                    return <div key={`empty-${idx}`} className="min-h-[54px] sm:min-h-[70px]" />
+                  }
+
+                  const dayActivities = activitiesByDate.get(cell.dateKey) ?? []
+                  const count = dayActivities.length
+                  const isSelected = cell.dateKey === selectedDate
+                  const isToday = cell.dateKey === todayDateKey
+                  const hasDocs = count > 0
+
+                  return (
+                    <button
+                      key={cell.dateKey}
+                      type="button"
+                      onClick={() => setSelectedDate(cell.dateKey)}
+                      aria-label={`${formatIndonesianDate(cell.dateKey)}, ${count} kegiatan`}
+                      aria-pressed={isSelected}
+                      className={`group relative flex flex-col justify-between rounded-lg border p-1.5 sm:p-2 text-left transition-colors min-h-[54px] sm:min-h-[70px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-700 ${
+                        isSelected
+                          ? 'border-sage-700 bg-sage-700 text-white'
+                          : isToday
+                            ? 'border-sage-600 bg-sage-50/70 text-charcoal hover:bg-sage-50'
+                            : hasDocs
+                              ? 'border-warm-200 bg-white text-charcoal hover:border-sage-400 hover:bg-warm-50/60'
+                              : 'border-warm-200/80 bg-white text-charcoal hover:border-warm-300 hover:bg-warm-50/40'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-1 w-full">
+                        <span
+                          className={`text-xs sm:text-sm font-semibold leading-none ${
+                            isSelected ? 'text-white' : 'text-charcoal'
+                          }`}
+                        >
+                          {cell.dayOfMonth}
+                        </span>
+                        {cell.dayNumber !== null && cell.dayNumber >= 1 && (
+                          <span
+                            className={`text-[9px] sm:text-[10px] font-mono leading-none ${
+                              isSelected ? 'text-white/85' : 'text-sage-700'
+                            }`}
+                          >
+                            H{cell.dayNumber}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-end w-full mt-1">
+                        {count === 1 ? (
+                          <span
+                            className={`h-2 w-2 rounded-full ${
+                              isSelected ? 'bg-white' : 'bg-sage-700'
+                            }`}
+                            title="1 kegiatan"
+                          />
+                        ) : count > 1 ? (
+                          <span
+                            className={`inline-flex items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none ${
+                              isSelected
+                                ? 'bg-white text-sage-800'
+                                : 'bg-sage-700 text-white'
+                            }`}
+                            title={`${count} kegiatan`}
+                          >
+                            {count}
+                          </span>
+                        ) : null}
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+
+              {/* Cross-month Filter Match Helper */}
+              {hasActiveFilters && (
+                <div className="pt-2 border-t border-warm-200 flex flex-wrap items-center gap-1.5 text-xs">
+                  <span className="text-charcoal-muted">
+                    {filteredActivities.length === 0
+                      ? 'Tidak ada kegiatan yang cocok dengan filter.'
+                      : `Ditemukan ${filteredActivities.length} kegiatan:`}
+                  </span>
+                  {matchingDatesSummary.slice(0, 8).map((item) => (
+                    <button
+                      key={item.dateKey}
+                      type="button"
+                      onClick={() => selectDateAndSyncMonth(item.dateKey)}
+                      className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                        item.dateKey === selectedDate
+                          ? 'border-sage-700 bg-sage-700 text-white'
+                          : 'border-warm-300 bg-warm-50 text-charcoal hover:border-sage-500'
+                      }`}
+                    >
+                      {item.dateKey} ({item.count})
+                    </button>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Selected-Date Detail Panel */}
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warm-200 bg-warm-50/70 px-4 py-3">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <Badge variant="success" className="text-xs font-semibold px-2.5 py-0.5">
+                  {selectedDayNumber !== null && selectedDayNumber >= 1
+                    ? `Hari ${selectedDayNumber}`
+                    : selectedDayNumber !== null
+                      ? `Pra-KKN (H${selectedDayNumber})`
+                      : 'Tanggal Kegiatan'}
+                </Badge>
+                <h3 className="text-sm font-serif font-semibold text-charcoal">
+                  {formatIndonesianDate(selectedDate)}
+                </h3>
+                <span className="text-[11px] font-mono text-charcoal-muted">
+                  ({selectedDate})
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                <span className="text-xs text-charcoal-muted">
+                  {selectedDayActivities.length} kegiatan
+                </span>
+                {!isReadOnlyRole && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => openCreateModal(selectedDate)}
+                    className="h-8 px-3 text-xs gap-1.5"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Catat Kegiatan</span>
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {selectedDayActivities.length === 0 ? (
+              <Card className="border-dashed border-warm-300 bg-white">
+                <CardContent className="p-8 text-center space-y-2.5">
+                  <Camera className="h-7 w-7 text-warm-400 mx-auto" />
+                  <p className="text-xs font-medium text-charcoal">
+                    Belum ada dokumentasi kegiatan pada tanggal ini.
+                  </p>
+                  {!isReadOnlyRole && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => openCreateModal(selectedDate)}
+                      className="text-xs gap-1.5"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Catat Kegiatan</span>
+                    </Button>
+                  )}
+                </CardContent>
+              </Card>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+                {selectedDayActivities.map((act) => {
+                  const pic = act.pic_user_id ? memberMap.get(act.pic_user_id) : null
+                  const linkedProgramTitle = act.work_program_id
+                    ? programMap.get(act.work_program_id)
+                    : null
+                  const mediaList = act.photos ?? []
+
+                  return (
+                    <Card key={act.id} className="flex flex-col overflow-hidden border-warm-200">
+                      <CardContent className="p-4 flex-1 flex flex-col gap-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge variant="outline" className="text-[10px]">
+                                {act.source_category_label || CATEGORY_LABELS[act.category] || act.category}
+                              </Badge>
+                              <Badge
+                                variant={PUB_META[act.publication_status].variant}
+                                className="text-[10px]"
+                              >
+                                {PUB_META[act.publication_status].label}
+                              </Badge>
+                              {linkedProgramTitle && (
+                                <Link
+                                  to={`/workspace/programs?programId=${act.work_program_id}`}
+                                  className="inline-flex items-center gap-1 rounded-full bg-sage-100 px-2 py-0.5 text-[10px] font-medium text-sage-800 hover:bg-sage-200 transition-colors"
                                 >
-                                  {act.title}
-                                </button>
-                              </div>
+                                  <FolderKanban className="h-2.5 w-2.5" />
+                                  <span className="truncate max-w-[160px]">{linkedProgramTitle}</span>
+                                </Link>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setDetailActivity(act)}
+                              className="text-left text-sm font-semibold text-charcoal hover:text-sage-700 hover:underline block"
+                            >
+                              {act.title}
+                            </button>
+                          </div>
 
-                              <div className="flex items-center gap-1 shrink-0">
+                          <div className="flex items-center gap-1 shrink-0">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => setDetailActivity(act)}
+                              className="h-7 w-7 p-0"
+                              title="Lihat Detail"
+                              aria-label="Lihat detail kegiatan"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                            </Button>
+                            {canModifyActivity(act) && (
+                              <>
                                 <Button
                                   type="button"
                                   size="sm"
                                   variant="ghost"
-                                  onClick={() => setDetailActivity(act)}
+                                  onClick={() => openEditModal(act)}
                                   className="h-7 w-7 p-0"
-                                  title="Lihat Detail"
-                                  aria-label="Lihat detail kegiatan"
+                                  title="Edit"
+                                  aria-label="Edit kegiatan"
                                 >
-                                  <Eye className="h-3.5 w-3.5" />
+                                  <Edit3 className="h-3.5 w-3.5" />
                                 </Button>
-                                {canModifyActivity(act) && (
-                                  <>
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant="ghost"
-                                      onClick={() => openEditModal(act)}
-                                      className="h-7 w-7 p-0"
-                                      title="Edit"
-                                      aria-label="Edit kegiatan"
-                                    >
-                                      <Edit3 className="h-3.5 w-3.5" />
-                                    </Button>
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant="ghost"
-                                      onClick={() => setDeletingActivity(act)}
-                                      className="h-7 w-7 p-0 text-red-600 hover:text-red-700 hover:bg-red-50"
-                                      title="Hapus"
-                                      aria-label="Hapus kegiatan"
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                    </Button>
-                                  </>
-                                )}
-                              </div>
-                            </div>
-
-                            <p className="text-xs text-charcoal-muted line-clamp-2 leading-relaxed">
-                              {act.description}
-                            </p>
-
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-charcoal-muted">
-                              {(act.start_time || act.end_time) && (
-                                <span className="inline-flex items-center gap-1">
-                                  <Clock className="h-3 w-3 text-sage-700" />
-                                  {act.start_time || '--:--'}
-                                  {act.end_time ? ` - ${act.end_time}` : ''}
-                                </span>
-                              )}
-                              <span className="inline-flex items-center gap-1">
-                                <MapPin className="h-3 w-3 text-sage-700" />
-                                {act.location_name}
-                              </span>
-                              {pic && (
-                                <span className="inline-flex items-center gap-1">
-                                  <UserCheck className="h-3 w-3 text-sage-700" />
-                                  PJ: {pic.full_name}
-                                </span>
-                              )}
-                              {(act.involved_member_ids?.length ?? 0) > 0 && (
-                                <span className="inline-flex items-center gap-1">
-                                  <Users className="h-3 w-3 text-sage-700" />
-                                  {act.involved_member_ids?.length} anggota
-                                </span>
-                              )}
-                            </div>
-
-                            {/* Media thumbnails */}
-                            {mediaList.length > 0 && (
-                              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 pt-1">
-                                {mediaList.slice(0, 4).map((m, idx) => (
-                                  <MediaThumbnail
-                                    key={m.id}
-                                    photo={m}
-                                    alt={`${act.title} #${idx + 1}`}
-                                    onClick={() => openMediaGallery(act, idx)}
-                                  />
-                                ))}
-                              </div>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => setDeletingActivity(act)}
+                                  className="h-7 w-7 p-0 text-red-600 hover:text-red-700 hover:bg-red-50"
+                                  title="Hapus"
+                                  aria-label="Hapus kegiatan"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                              </>
                             )}
-                          </CardContent>
-                        </Card>
-                      )
-                    })}
-                  </div>
-                )}
-              </section>
-            )
-          })}
+                          </div>
+                        </div>
 
-          {!hasActiveFilters && visibleDayGroups.length < dayGroups.length && (
-            <div className="flex justify-center pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setVisibleDaysLimit((n) => n + 14)}
-                className="text-xs"
-              >
-                Muat 14 Hari Berikutnya ({dayGroups.length - visibleDayGroups.length} hari tersisa)
-              </Button>
-            </div>
-          )}
+                        <p className="text-xs text-charcoal-muted line-clamp-2 leading-relaxed">
+                          {act.description}
+                        </p>
+
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-charcoal-muted">
+                          {(act.start_time || act.end_time) && (
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="h-3 w-3 text-sage-700" />
+                              {act.start_time || '--:--'}
+                              {act.end_time ? ` - ${act.end_time}` : ''}
+                            </span>
+                          )}
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin className="h-3 w-3 text-sage-700" />
+                            {act.location_name}
+                          </span>
+                          {pic && (
+                            <span className="inline-flex items-center gap-1">
+                              <UserCheck className="h-3 w-3 text-sage-700" />
+                              PJ: {pic.full_name}
+                            </span>
+                          )}
+                          {(act.involved_member_ids?.length ?? 0) > 0 && (
+                            <span className="inline-flex items-center gap-1">
+                              <Users className="h-3 w-3 text-sage-700" />
+                              {act.involved_member_ids?.length} anggota
+                            </span>
+                          )}
+                        </div>
+
+                        {mediaList.length > 0 && (
+                          <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 pt-1">
+                            {mediaList.slice(0, 4).map((m, idx) => (
+                              <MediaThumbnail
+                                key={m.id}
+                                photo={m}
+                                alt={`${act.title} #${idx + 1}`}
+                                onClick={() => openMediaGallery(act, idx)}
+                              />
+                            ))}
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                  )
+                })}
+              </div>
+            )}
+          </section>
         </div>
       )}
 
@@ -948,7 +1145,7 @@ export const DocumentationWorkspacePage: React.FC = () => {
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="outline" className="text-[11px]">
-                {CATEGORY_LABELS[detailActivity.category] || detailActivity.category}
+                {detailActivity.source_category_label || CATEGORY_LABELS[detailActivity.category] || detailActivity.category}
               </Badge>
               <Badge variant={PUB_META[detailActivity.publication_status].variant} className="text-[11px]">
                 {PUB_META[detailActivity.publication_status].label}
@@ -1103,279 +1300,17 @@ export const DocumentationWorkspacePage: React.FC = () => {
       </Modal>
 
       {/* Create / Edit Modal */}
-      <Modal
+      <DailyActivityFormModal
         open={formOpen}
-        onClose={() => setFormOpen(false)}
-        title={editingActivity ? 'Edit Dokumentasi Kegiatan' : 'Tambah Dokumentasi Kegiatan'}
-        description="Catat aktivitas harian KKN lengkap dengan program kerja terkait, anggota terlibat, dan unggahan foto/video."
-        maxWidthClass="max-w-2xl"
-      >
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            setFormError(null)
-            saveMutation.mutate()
-          }}
-          className="space-y-4"
-        >
-          {formError && (
-            <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">
-              {formError}
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="sm:col-span-2">
-              <label className="text-xs font-medium text-charcoal block mb-1">
-                Judul Kegiatan <span className="text-red-500">*</span>
-              </label>
-              <Input
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Contoh: Sosialisasi Digitalisasi UMKM Desa"
-                required
-                className="text-xs"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-medium text-charcoal block mb-1">
-                Tanggal Kegiatan <span className="text-red-500">*</span>
-              </label>
-              <Input
-                type="date"
-                value={activityDate}
-                onChange={(e) => setActivityDate(e.target.value)}
-                required
-                className="text-xs"
-              />
-              {kknStartDate && activityDate && (
-                <p className="text-[10px] text-sage-700 mt-1">
-                  Terhitung sebagai Hari ke-{computeKknDayNumber(activityDate, kknStartDate)} KKN
-                </p>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="text-xs font-medium text-charcoal block mb-1">Jam Mulai</label>
-                <Input
-                  type="time"
-                  value={startTime}
-                  onChange={(e) => setStartTime(e.target.value)}
-                  className="text-xs"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-charcoal block mb-1">Jam Selesai</label>
-                <Input
-                  type="time"
-                  value={endTime}
-                  onChange={(e) => setEndTime(e.target.value)}
-                  className="text-xs"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="text-xs font-medium text-charcoal block mb-1">
-                Lokasi Kegiatan <span className="text-red-500">*</span>
-              </label>
-              <Input
-                value={locationName}
-                onChange={(e) => setLocationName(e.target.value)}
-                placeholder="Contoh: Aula Kantor Desa"
-                required
-                className="text-xs"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-medium text-charcoal block mb-1">Jenis Kegiatan</label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value as ActivityDocCategory)}
-                className="w-full h-9 rounded-md border border-warm-300 bg-white px-2.5 text-xs text-charcoal"
-              >
-                {Object.entries(CATEGORY_LABELS).map(([k, label]) => (
-                  <option key={k} value={k}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="text-xs font-medium text-charcoal block mb-1">
-                Program Kerja Terkait
-              </label>
-              <select
-                value={workProgramId}
-                onChange={(e) => setWorkProgramId(e.target.value)}
-                className="w-full h-9 rounded-md border border-warm-300 bg-white px-2.5 text-xs text-charcoal"
-              >
-                <option value="">Tidak terkait program tertentu</option>
-                {programs.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="text-xs font-medium text-charcoal block mb-1">
-                Penanggung Jawab
-              </label>
-              <select
-                value={picUserId}
-                onChange={(e) => setPicUserId(e.target.value)}
-                className="w-full h-9 rounded-md border border-warm-300 bg-white px-2.5 text-xs text-charcoal"
-              >
-                <option value="">
-                  {officialMembers.length === 0 ? 'Belum ada anggota resmi aktif' : 'Pilih penanggung jawab'}
-                </option>
-                {officialMembers.map((m) => (
-                  <option key={m.user_id} value={m.user_id}>
-                    {m.full_name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="text-xs font-medium text-charcoal block mb-1.5">
-              Anggota yang Terlibat ({involvedMemberIds.length} dipilih)
-            </label>
-            <div className="max-h-28 overflow-y-auto rounded-lg border border-warm-300 bg-warm-50/50 p-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-              {officialMembers.length === 0 ? (
-                <p className="text-xs text-warm-500 col-span-full py-1 px-1">
-                  Tidak ada anggota resmi KKN yang aktif.
-                </p>
-              ) : (
-                officialMembers.map((m) => (
-                  <label
-                    key={m.user_id}
-                    className="inline-flex items-center gap-2 text-xs text-charcoal cursor-pointer rounded px-1.5 py-1 hover:bg-warm-100"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={involvedMemberIds.includes(m.user_id)}
-                      onChange={() => toggleMemberSelection(m.user_id)}
-                      className="rounded border-warm-400 text-sage-600 focus:ring-sage-500"
-                    />
-                    <span className="truncate">{m.full_name}</span>
-                  </label>
-                ))
-              )}
-            </div>
-          </div>
-
-          <div>
-            <label className="text-xs font-medium text-charcoal block mb-1">
-              Deskripsi Kegiatan <span className="text-red-500">*</span>
-            </label>
-            <textarea
-              rows={3}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Jelaskan rangkaian aktivitas yang dilaksanakan..."
-              required
-              className="w-full rounded-md border border-warm-300 bg-white p-2.5 text-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-sage-500"
-            />
-          </div>
-
-          <div>
-            <label className="text-xs font-medium text-charcoal block mb-1">
-              Hasil atau Capaian Kegiatan
-            </label>
-            <textarea
-              rows={2}
-              value={results}
-              onChange={(e) => setResults(e.target.value)}
-              placeholder="Contoh: 15 pelaku UMKM berhasil membuat katalog digital..."
-              className="w-full rounded-md border border-warm-300 bg-white p-2.5 text-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-sage-500"
-            />
-          </div>
-
-          <div>
-            <label className="text-xs font-medium text-charcoal block mb-1.5">
-              Unggah Foto &amp; Video (Langsung ke Penyimpanan Privat)
-            </label>
-            <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-warm-300 bg-warm-50/70 p-4 text-center cursor-pointer hover:border-sage-500 transition-colors">
-              <Upload className="h-5 w-5 text-sage-700 mb-1" />
-              <span className="text-xs font-medium text-charcoal">
-                Pilih satu atau beberapa file foto / video
-              </span>
-              <span className="text-[11px] text-charcoal-muted mt-0.5">
-                Maksimal 25 MB per file (JPG, PNG, WEBP, MP4, MOV)
-              </span>
-              <input
-                type="file"
-                multiple
-                accept="image/*,video/*"
-                className="hidden"
-                onChange={(e) => {
-                  const files = Array.from(e.target.files ?? [])
-                  if (files.length > 0) setStagedFiles((prev) => [...prev, ...files])
-                }}
-              />
-            </label>
-            {stagedFiles.length > 0 && (
-              <div className="mt-2 space-y-1">
-                {stagedFiles.map((f, idx) => (
-                  <div
-                    key={`${f.name}-${idx}`}
-                    className="flex items-center justify-between rounded-md border border-warm-200 bg-white px-2.5 py-1.5 text-xs"
-                  >
-                    <span className="truncate max-w-[260px]">
-                      {f.name} ({formatBytes(f.size)})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setStagedFiles((prev) => prev.filter((_, i) => i !== idx))
-                      }
-                      className="text-red-600 hover:text-red-700 p-0.5"
-                      aria-label="Batalkan file"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {isLeadOrAdmin && (
-            <div>
-              <label className="text-xs font-medium text-charcoal block mb-1">
-                Status Publikasi
-              </label>
-              <select
-                value={publicationStatus}
-                onChange={(e) => setPublicationStatus(e.target.value as PublicationStatus)}
-                className="w-full h-9 rounded-md border border-warm-300 bg-white px-2.5 text-xs text-charcoal"
-              >
-                <option value="published">Dipublikasikan</option>
-                <option value="draft">Internal (Draf)</option>
-                <option value="archived">Diarsipkan</option>
-              </select>
-            </div>
-          )}
-
-          <div className="flex justify-end gap-2 pt-2 border-t border-warm-200">
-            <Button type="button" variant="outline" size="sm" onClick={() => setFormOpen(false)}>
-              Batal
-            </Button>
-            <Button type="submit" size="sm" disabled={saveMutation.isPending} className="gap-1.5">
-              {saveMutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              <span>{editingActivity ? 'Simpan Perubahan' : 'Simpan Dokumentasi'}</span>
-            </Button>
-          </div>
-        </form>
-      </Modal>
+        onClose={() => {
+          setFormOpen(false)
+          setEditingActivity(null)
+          setOfflineDrafts(loadOfflineDocDrafts())
+        }}
+        editingActivity={editingActivity}
+        presetDate={presetDate}
+        defaultProgramId={programFilter}
+      />
 
       {/* Delete Confirmation */}
       <ConfirmDialog

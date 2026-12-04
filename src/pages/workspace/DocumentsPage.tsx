@@ -11,7 +11,7 @@ import { ConfirmDialog, Modal } from '@/components/ui/dialog'
 import { DocumentPreviewModal, type PreviewableDocument } from '@/components/common/DocumentPreviewModal'
 import { useToast } from '@/components/ui/toast'
 import { useAuth } from '@/hooks/useAuth'
-import { fetchWorkspaceMembers } from '@/services/dashboardApi'
+import { fetchOfficialKknMembers } from '@/services/dashboardApi'
 import { formatBytes, getPrivateFileSignedUrl } from '@/services/storageApi'
 import {
   createDocumentWithUpload,
@@ -79,8 +79,8 @@ export const DocumentsPage: React.FC = () => {
   })
 
   const { data: members = [] } = useQuery({
-    queryKey: ['workspace', 'members'],
-    queryFn: fetchWorkspaceMembers,
+    queryKey: ['workspace', 'official-members'],
+    queryFn: fetchOfficialKknMembers,
     staleTime: 60_000,
   })
 

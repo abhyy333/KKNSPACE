@@ -14,7 +14,7 @@ import { useToast } from '@/components/ui/toast'
 import { useAuth } from '@/hooks/useAuth'
 import { supabase } from '@/lib/supabase'
 import { formatRupiah } from '@/lib/finance'
-import { fetchWorkspaceMembers } from '@/services/dashboardApi'
+import { fetchOfficialKknMembers } from '@/services/dashboardApi'
 import { fetchFinanceLedgerData } from '@/services/financeApi'
 import { getLocalDateKey } from '@/services/dailyDocumentationApi'
 import {
@@ -134,8 +134,8 @@ export const ProgramsWorkspacePage: React.FC = () => {
   })
 
   const { data: members = [] } = useQuery({
-    queryKey: ['workspace', 'members'],
-    queryFn: fetchWorkspaceMembers,
+    queryKey: ['workspace', 'official-members'],
+    queryFn: fetchOfficialKknMembers,
     staleTime: 60_000,
   })
 

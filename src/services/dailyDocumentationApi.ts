@@ -20,12 +20,18 @@ const MS_PER_DAY = 86_400_000
 
 /** Returns today's YYYY-MM-DD in Asia/Makassar (or given IANA timezone). */
 export function getLocalDateKey(timezone = 'Asia/Makassar'): string {
+  return isoToLocalDateKey(new Date(), timezone)
+}
+
+/** Converts an ISO timestamp or Date to YYYY-MM-DD in the given IANA timezone without UTC shift. */
+export function isoToLocalDateKey(input: string | Date, timezone = 'Asia/Makassar'): string {
+  const dt = typeof input === 'string' ? new Date(input) : input
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: timezone,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
-  }).formatToParts(new Date())
+  }).formatToParts(dt)
 
   const year = parts.find((p) => p.type === 'year')?.value ?? '2026'
   const month = parts.find((p) => p.type === 'month')?.value ?? '01'
@@ -179,7 +185,29 @@ async function getCurrentUserId(): Promise<string> {
   return data.user.id
 }
 
-export async function fetchDailyActivities(workProgramId?: string): Promise<ActivityDocumentation[]> {
+export interface FetchDailyActivitiesOptions {
+  workProgramId?: string
+  startDate?: string
+  endDate?: string
+}
+
+function mapLegacyCategory(raw: string | null): ActivityDocCategory {
+  const norm = (raw ?? '').toLowerCase()
+  if (norm.includes('program')) return 'program_kerja'
+  if (norm.includes('observasi') || norm.includes('survei')) return 'observasi_survei'
+  if (norm.includes('sosialisasi')) return 'sosialisasi'
+  if (norm.includes('desa')) return 'kegiatan_desa'
+  return 'lainnya'
+}
+
+export async function fetchDailyActivities(
+  workProgramIdOrOptions?: string | FetchDailyActivitiesOptions
+): Promise<ActivityDocumentation[]> {
+  const options: FetchDailyActivitiesOptions =
+    typeof workProgramIdOrOptions === 'string'
+      ? { workProgramId: workProgramIdOrOptions }
+      : workProgramIdOrOptions ?? {}
+
   let query = supabase
     .from('activity_documentations')
     .select('*')
@@ -187,33 +215,110 @@ export async function fetchDailyActivities(workProgramId?: string): Promise<Acti
     .order('start_time', { ascending: true, nullsFirst: false })
     .order('created_at', { ascending: true })
 
-  if (workProgramId) {
-    query = query.eq('work_program_id', workProgramId)
+  if (options.workProgramId) {
+    query = query.eq('work_program_id', options.workProgramId)
+  }
+  if (options.startDate) {
+    query = query.gte('activity_date', options.startDate)
+  }
+  if (options.endDate) {
+    query = query.lte('activity_date', options.endDate)
   }
 
-  const { data: activities, error } = await query
-  if (error) {
-    throw new Error(`Gagal memuat dokumentasi kegiatan: ${error.message}`)
+  const mediaPromise = options.workProgramId
+    ? Promise.resolve({ data: [], error: null })
+    : supabase
+        .from('media_assets')
+        .select('id, title, caption, category, event_date, location, photographer, description_long, slug, file_id, cover_file_id, publication_status, published_at, created_at')
+        .order('created_at', { ascending: true })
+
+  const [actRes, mediaRes] = await Promise.all([query, mediaPromise])
+  if (actRes.error) {
+    throw new Error(`Gagal memuat dokumentasi kegiatan: ${actRes.error.message}`)
+  }
+  if (mediaRes.error) {
+    throw new Error(`Gagal memuat arsip galeri dokumentasi: ${mediaRes.error.message}`)
   }
 
-  const rows = (activities ?? []) as ActivityDocumentation[]
-  if (rows.length === 0) return []
+  const rows = ((actRes.data ?? []) as ActivityDocumentation[]).map((r) => ({
+    ...r,
+    source_table: 'activity_documentations' as const,
+  }))
+
+  interface LegacyMediaRow {
+    id: string
+    title: string | null
+    caption: string | null
+    category: string | null
+    event_date: string | null
+    location: string | null
+    photographer: string | null
+    description_long: string | null
+    slug: string | null
+    file_id: string | null
+    cover_file_id: string | null
+    publication_status: PublicationStatus
+    published_at: string | null
+    created_at: string
+  }
+
+  const rawMedia = ((mediaRes.data ?? []) as LegacyMediaRow[])
+    .map((m) => {
+      const resolvedDate =
+        m.event_date ||
+        (m.published_at ? isoToLocalDateKey(m.published_at) : isoToLocalDateKey(m.created_at))
+      return { row: m, resolvedDate }
+    })
+    .filter(({ resolvedDate }) => {
+      if (options.startDate && resolvedDate < options.startDate) return false
+      if (options.endDate && resolvedDate > options.endDate) return false
+      return true
+    })
+
+  if (rows.length === 0 && rawMedia.length === 0) return []
 
   const activityIds = rows.map((r) => r.id)
-  const { data: photosData, error: photosErr } = await supabase
-    .from('activity_documentation_photos')
-    .select('*')
-    .in('activity_id', activityIds)
-    .order('sort_order', { ascending: true })
-    .order('created_at', { ascending: true })
+  const mediaIds = rawMedia.map(({ row }) => row.id)
 
-  if (photosErr) {
-    throw new Error(`Gagal memuat lampiran media kegiatan: ${photosErr.message}`)
+  const [actPhotosRes, docPhotosRes] = await Promise.all([
+    activityIds.length > 0
+      ? supabase
+          .from('activity_documentation_photos')
+          .select('*')
+          .in('activity_id', activityIds)
+          .order('sort_order', { ascending: true })
+          .order('created_at', { ascending: true })
+      : Promise.resolve({ data: [], error: null }),
+    mediaIds.length > 0
+      ? supabase
+          .from('documentation_photos')
+          .select('id, asset_id, file_id, caption, sort_order, created_at')
+          .in('asset_id', mediaIds)
+          .order('sort_order', { ascending: true })
+      : Promise.resolve({ data: [], error: null }),
+  ])
+
+  if (actPhotosRes.error) {
+    throw new Error(`Gagal memuat lampiran media kegiatan: ${actPhotosRes.error.message}`)
   }
 
-  const photos = (photosData ?? []) as ActivityDocumentationPhoto[]
+  const photos = (actPhotosRes.data ?? []) as ActivityDocumentationPhoto[]
+  const legacyPhotos = (docPhotosRes.data ?? []) as {
+    id: string
+    asset_id: string
+    file_id: string
+    caption: string | null
+    sort_order: number
+    created_at: string
+  }[]
+
   const fileIds = Array.from(
-    new Set(photos.map((p) => p.file_id).filter((id): id is string => Boolean(id)))
+    new Set([
+      ...photos.map((p) => p.file_id).filter((id): id is string => Boolean(id)),
+      ...legacyPhotos.map((p) => p.file_id).filter((id): id is string => Boolean(id)),
+      ...rawMedia.map(({ row }) => row.cover_file_id).filter((id): id is string => Boolean(id)),
+      ...rawMedia.map(({ row }) => row.file_id).filter((id): id is string => Boolean(id)),
+    ])
   )
 
   const fileMap = new Map<string, FileObject>()
@@ -237,7 +342,14 @@ export async function fetchDailyActivities(workProgramId?: string): Promise<Acti
     photosByActivity.set(p.activity_id, list)
   }
 
-  return rows.map((row) => {
+  const legacyPhotosByAsset = new Map<string, typeof legacyPhotos>()
+  for (const lp of legacyPhotos) {
+    const list = legacyPhotosByAsset.get(lp.asset_id) ?? []
+    list.push(lp)
+    legacyPhotosByAsset.set(lp.asset_id, list)
+  }
+
+  const mappedActivities = rows.map((row) => {
     const actPhotos = photosByActivity.get(row.id) ?? []
     return {
       ...row,
@@ -245,6 +357,85 @@ export async function fetchDailyActivities(workProgramId?: string): Promise<Acti
       photo_count: actPhotos.length,
     }
   })
+
+  const mappedMedia: ActivityDocumentation[] = rawMedia.map(({ row: m, resolvedDate }) => {
+    const seenFileIds = new Set<string>()
+    const mediaPhotos: ActivityDocumentationPhoto[] = []
+
+    const pushPhoto = (id: string, fileId: string | null, sortOrder: number, isCover: boolean, createdAt: string) => {
+      if (!fileId || seenFileIds.has(fileId)) return
+      seenFileIds.add(fileId)
+      const fileObj = fileMap.get(fileId) ?? null
+      mediaPhotos.push({
+        id,
+        activity_id: m.id,
+        file_id: fileId,
+        storage_path: fileObj?.object_path ?? '',
+        caption: null,
+        photographer: m.photographer,
+        sort_order: sortOrder,
+        is_cover: isCover,
+        media_type: fileObj?.mime_type?.startsWith('video/') ? 'video' : 'image',
+        created_at: createdAt,
+        file: fileObj,
+      })
+    }
+
+    if (m.cover_file_id) {
+      pushPhoto(`${m.id}-cover`, m.cover_file_id, 0, true, m.created_at)
+    }
+    for (const lp of legacyPhotosByAsset.get(m.id) ?? []) {
+      pushPhoto(lp.id, lp.file_id, lp.sort_order, lp.file_id === m.cover_file_id, lp.created_at)
+    }
+    if (m.file_id) {
+      pushPhoto(`${m.id}-primary`, m.file_id, 999, m.file_id === m.cover_file_id, m.created_at)
+    }
+
+    const coverId = m.cover_file_id || m.file_id || mediaPhotos[0]?.file_id || null
+    const coverFile = coverId ? (fileMap.get(coverId) ?? null) : null
+
+    return {
+      id: m.id,
+      title: m.title || 'Dokumentasi Kegiatan',
+      slug: m.slug || m.id,
+      category: mapLegacyCategory(m.category),
+      source_category_label: m.category,
+      short_description: m.caption || '',
+      description: m.description_long || m.caption || m.title || '',
+      activity_date: resolvedDate,
+      start_time: null,
+      end_time: null,
+      location_name: m.location || 'Desa Pringgasela Selatan',
+      dusun_name: null,
+      objectives: null,
+      execution_steps: null,
+      results: null,
+      photographer_name: m.photographer,
+      cover_photo_id: coverId,
+      cover_photo_path: coverFile?.object_path ?? null,
+      publication_status: m.publication_status,
+      published_at: m.published_at,
+      sort_order: 0,
+      work_program_id: null,
+      pic_user_id: null,
+      involved_member_ids: [],
+      activity_type: m.category,
+      created_by: null,
+      created_at: m.created_at,
+      updated_at: m.created_at,
+      photos: mediaPhotos,
+      photo_count: mediaPhotos.length,
+      source_table: 'media_assets',
+    }
+  })
+
+  const combined = [...mappedActivities, ...mappedMedia]
+  combined.sort((a, b) => {
+    const dateCmp = a.activity_date.localeCompare(b.activity_date)
+    if (dateCmp !== 0) return dateCmp
+    return a.created_at.localeCompare(b.created_at)
+  })
+  return combined
 }
 
 export async function createDailyActivityWithMedia(

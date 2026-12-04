@@ -17,7 +17,7 @@ import {
   parseStakeholderCsv,
   type CsvContactPreviewRow,
 } from '@/lib/contactPhone'
-import { fetchWorkspaceMembers } from '@/services/dashboardApi'
+import { fetchOfficialKknMembers } from '@/services/dashboardApi'
 import { fetchProgramsBundle } from '@/services/programsApi'
 import { fetchDailyActivities } from '@/services/dailyDocumentationApi'
 import {
@@ -141,8 +141,8 @@ export const StakeholdersPage: React.FC = () => {
   })
 
   const { data: members = [] } = useQuery({
-    queryKey: ['workspace', 'members'],
-    queryFn: fetchWorkspaceMembers,
+    queryKey: ['workspace', 'official-members'],
+    queryFn: fetchOfficialKknMembers,
     staleTime: 60_000,
   })
 

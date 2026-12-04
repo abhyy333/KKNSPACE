@@ -13,7 +13,7 @@ import { useToast } from '@/components/ui/toast'
 import { useAuth } from '@/hooks/useAuth'
 import { supabase } from '@/lib/supabase'
 import {
-  fetchWorkspaceMembers,
+  fetchOfficialKknMembers,
   getLocalDateKey,
 } from '@/services/dashboardApi'
 import {
@@ -122,10 +122,10 @@ export const AgendaPage: React.FC = () => {
     staleTime: 30_000,
   })
 
-  // Fetch Team Members
+  // Fetch Official Team Members
   const { data: members = [] } = useQuery({
-    queryKey: ['workspace', 'members'],
-    queryFn: fetchWorkspaceMembers,
+    queryKey: ['workspace', 'official-members'],
+    queryFn: fetchOfficialKknMembers,
     staleTime: 60_000,
   })
 
