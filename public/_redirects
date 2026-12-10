@@ -1,6 +1,3 @@
 # Cloudflare Pages routing for KKN SPACE
 # Preserve the existing maintenance page.
 /maintenance /maintenance.html 200
-
-# React Router fallback for routes that are not emitted as prerendered static pages.
-/* /index.html 200
