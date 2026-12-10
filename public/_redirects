@@ -1,0 +1,3 @@
+# Cloudflare Pages routing for KKN SPACE
+# Preserve the existing maintenance page.
+/maintenance /maintenance.html 200
