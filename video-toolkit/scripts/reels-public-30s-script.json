@@ -1,0 +1,37 @@
+{
+  "styleInstruction": "enerjik, hangat, cepat dan luwes khas IG Reels dan TikTok 30 detik",
+  "speed": 0.98,
+  "segments": [
+    {
+      "id": "hook",
+      "text": "Penasaran KKN di Pringgasela Selatan? Intip portal terbukanya.",
+      "pauseMs": 220
+    },
+    {
+      "id": "village",
+      "text": "Profil desa, tenun songket, sampai potensi wisatanya lengkap.",
+      "pauseMs": 240
+    },
+    {
+      "id": "geoportal",
+      "text": "Peta interaktif tujuh dusun langsung dari ponselmu.",
+      "pauseMs": 220
+    },
+    {
+      "id": "gallery",
+      "text": "Semua foto kegiatan rapi di galeri... lengkap tanggal dan lokasi.",
+      "pauseMs": 240
+    },
+    {
+      "id": "team_timeline",
+      "text": "Kenali tim Universitas Mataram dan jadwal empat puluh lima harinya.",
+      "pauseMs": 240
+    },
+    {
+      "id": "cta",
+      "text": "Satu portal untuk cerita pengabdian nyata.\nYuk, buka kknspace.vercel.app sekarang!",
+      "spokenText": "Satu portal untuk cerita pengabdian nyata.\nYuk, buka portal resmi KKN Speis sekarang!",
+      "pauseMs": 260
+    }
+  ]
+}

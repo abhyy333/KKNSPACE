@@ -1,0 +1,38 @@
+{
+  "styleInstruction": "hangat, ramah, bercerita luwes khas mahasiswa KKN menyapa audiens story",
+  "speed": 0.95,
+  "segments": [
+    {
+      "id": "hook",
+      "text": "Halo! Yuk kenalan sama desa istimewa di kaki Gunung Rinjani... <break time=\"350ms\"/> Inilah Pringgasela Selatan.",
+      "pauseMs": 320
+    },
+    {
+      "id": "history",
+      "text": "Resmi mekar sejak dua ribu sebelas. Tujuh dusunnya tumbuh rukun dalam harmoni tiga trah masyarakat.",
+      "pauseMs": 340
+    },
+    {
+      "id": "culture",
+      "text": "Dari tenun gedogan Sasak sampai meriahnya Festival Dongdala... <break time=\"350ms\"/> Tradisi ini mengantarnya ke sepuluh besar Desa Budaya Nasional.",
+      "pauseMs": 360
+    },
+    {
+      "id": "nature",
+      "text": "Air terjun Goa Kopong yang jernih dan keramahan warganya. Setiap langkah di sini selalu terasa seperti pulang.",
+      "pauseMs": 340
+    },
+    {
+      "id": "team",
+      "text": "Dan kenalkan, kami tim KKN Universitas Mataram... <break time=\"360ms\"/> Sepuluh mahasiswa lintas prodi bersama DPL, siap mengabdi empat puluh lima hari.",
+      "spokenText": "Dan kenalkan, kami tim KKN Universitas Mataram... <break time=\"360ms\"/> Sepuluh mahasiswa lintas prodi bersama de pe el, siap mengabdi empat puluh lima hari.",
+      "pauseMs": 380
+    },
+    {
+      "id": "outro",
+      "text": "Satu cerita pengabdian nyata untuk Pringgasela Selatan.\nIkuti perjalanan kami di KKN SPACE!",
+      "spokenText": "Satu cerita pengabdian nyata untuk Pringgasela Selatan.\nIkuti perjalanan kami di KKN Speis!",
+      "pauseMs": 320
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+[
+  {
+    "id": "home",
+    "text": "Selamat datang di KKN SPACE, portal resmi KKN Universitas Mataram di Desa Pringgasela Selatan.",
+    "pauseMs": 400
+  },
+  {
+    "id": "programs",
+    "text": "Di sini masyarakat dapat memantau program kerja pengabdian dan dokumentasi kegiatan secara langsung.",
+    "pauseMs": 450
+  }
+]

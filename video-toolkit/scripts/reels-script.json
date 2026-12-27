@@ -1,0 +1,37 @@
+{
+  "styleInstruction": "santai, hangat, ritme konten IG Reels dan TikTok, penuh penekanan lembut di kata kunci",
+  "speed": 0.95,
+  "segments": [
+    {
+      "id": "hook",
+      "text": "Capek nggak sih, data KKN tercecer di mana-mana?\nPiket di grup chat, kas beda-beda... foto hilang di galeri.",
+      "pauseMs": 380
+    },
+    {
+      "id": "reveal",
+      "text": "Kenalin, KKN SPACE... satu ruang kendali digital.<break time=\"320ms\"/>\nKhusus KKN Universitas Mataram, di Desa Pringgasela Selatan.",
+      "pauseMs": 420
+    },
+    {
+      "id": "workspace",
+      "text": "Cukup masuk pakai akun undangan resmi, semua kerja posko langsung rapi.\nAda kalender dokumentasi, pindai kode QR inventaris, sampai kas transparan.",
+      "pauseMs": 380
+    },
+    {
+      "id": "publish",
+      "text": "Begitu status diubah ke Dipublikasikan... portal publik langsung terbarui.\nGaleri kegiatan sampai geoportal tujuh dusun tampil tanpa input ulang.",
+      "pauseMs": 380
+    },
+    {
+      "id": "dpl",
+      "text": "Dosen pembimbing lapangan pun punya dasbor khusus memantau progres.\nTenang, kas posko dan arsip internal tetap aman terkunci.",
+      "pauseMs": 400
+    },
+    {
+      "id": "cta",
+      "text": "Kerja tim terukur, warga lihat hasil nyata... semua terdokumentasi utuh.<break time=\"360ms\"/>\nCek langsung di kknspace.vercel.app sekarang.",
+      "spokenText": "Kerja tim terukur, warga lihat hasil nyata... semua terdokumentasi utuh.<break time=\"360ms\"/>\nCek langsung di portal resmi KKN Speis sekarang.",
+      "pauseMs": 500
+    }
+  ]
+}

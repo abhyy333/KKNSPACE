@@ -1,0 +1,20 @@
+# Dependencies & Python venv
+node_modules/
+.venv/
+
+# Remotion build & rendered media outputs
+build/
+out/
+*.mp4
+*.webm
+*.mov
+
+# Generated audio, captures & runtime props
+public/audio/
+public/captures/
+public/explainer/
+public/reels/
+public/reels-public/
+public/*.json
+*-props.json
+test-props.json

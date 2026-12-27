@@ -1,0 +1,35 @@
+{
+  "name": "kkn-video-toolkit",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "studio": "npx remotion studio src/index.ts",
+    "build": "npx remotion bundle src/index.ts",
+    "capture": "node scripts/capture.mjs",
+    "narrate": ".venv/Scripts/python.exe scripts/narrate.py",
+    "transcribe": ".venv/Scripts/python.exe scripts/transcribe.py",
+    "render:16x9": "node scripts/render.mjs --comp=Demo-16x9",
+    "render:9x16": "node scripts/render.mjs --comp=Demo-9x16",
+    "render:1x1": "node scripts/render.mjs --comp=Demo-1x1",
+    "props:story3d": "node scripts/build-story3d-props.mjs",
+    "render:story3d": "node scripts/render-story3d.mjs"
+  },
+  "dependencies": {
+    "@remotion/captions": "4.0.436",
+    "@remotion/cli": "4.0.436",
+    "@remotion/media": "4.0.436",
+    "@remotion/transitions": "4.0.436",
+    "lucide-react": "^1.72.0",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "remotion": "4.0.436",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.14",
+    "playwright": "^1.59.1",
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "styleInstruction": "santai, hangat, seperti narator manusia bercerita, penuh penekanan lembut di kata kunci",
+  "speed": 0.95,
+  "segments": [
+    {
+      "id": "problem",
+      "text": "Pernah lihat kegiatan KKN yang datanya tercecer di mana-mana?\nJadwal piket tenggelam di grup chat, catatan kas terpisah... foto hilang di galeri.",
+      "pauseMs": 420
+    },
+    {
+      "id": "stakes",
+      "text": "Akhirnya, mahasiswa sendiri yang pusing saat harus menyusun laporan akhir.\nDi sisi lain, warga desa juga sulit melihat progres kerja nyata.",
+      "pauseMs": 480
+    },
+    {
+      "id": "solution",
+      "text": "Nah, di sinilah KKN SPACE hadir sebagai satu ruang kendali.<break time=\"350ms\"/>\nDirancang khusus untuk KKN Universitas Mataram, di Desa Pringgasela Selatan.",
+      "pauseMs": 500
+    },
+    {
+      "id": "how_workspace",
+      "text": "Cukup masuk pakai akun undangan resmi, semua fitur langsung terbuka.\nCatat kegiatan di kalender bulanan, pindai kode QR inventaris, dan pantau kas.",
+      "pauseMs": 420
+    },
+    {
+      "id": "how_publish",
+      "text": "Begitu kegiatan diubah ke status Dipublikasikan... portal publik langsung ikut terbarui.\nGaleri foto, program kerja, sampai geoportal tujuh dusun tampil tanpa input ulang.",
+      "pauseMs": 420
+    },
+    {
+      "id": "how_dpl",
+      "text": "Dosen pembimbing lapangan pun punya dasbor khusus untuk memantau progres.\nTenang, kas posko dan arsip internal tetap aman, tidak ikut terbuka.",
+      "pauseMs": 450
+    },
+    {
+      "id": "payoff",
+      "text": "Kerja tim lebih rapi, transparansi desa terjaga... jejak pengabdian tersimpan utuh.<break time=\"400ms\"/>\nYuk, jelajahi portal resmi KKN SPACE hari ini.",
+      "pauseMs": 550
+    }
+  ]
+}

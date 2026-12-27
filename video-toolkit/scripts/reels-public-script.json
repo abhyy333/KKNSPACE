@@ -1,0 +1,37 @@
+{
+  "styleInstruction": "hangat, ramah, santai seperti bercerita di IG Reels dan TikTok, penuh antusiasme lembut untuk publik",
+  "speed": 0.95,
+  "segments": [
+    {
+      "id": "hook",
+      "text": "Penasaran seperti apa serunya KKN di Desa Pringgasela Selatan?\nSekarang, semuanya bisa kamu jelajahi langsung lewat satu portal terbuka.",
+      "pauseMs": 380
+    },
+    {
+      "id": "village",
+      "text": "Di KKN SPACE, kamu bisa mengenal profil Desa Pringgasela Selatan lebih dekat.\nDari warisan budaya tenun songket... sampai potensi pertanian dan wisata alamnya.",
+      "pauseMs": 420
+    },
+    {
+      "id": "geoportal",
+      "text": "Ada juga peta interaktif geoportal tujuh dusun yang bisa dijelajahi bebas.\nLengkap dengan titik wisata, sentra tenun, dan fasilitas publik desa.",
+      "pauseMs": 400
+    },
+    {
+      "id": "gallery",
+      "text": "Ingin lihat dokumentasi kegiatan mahasiswa di lapangan?\nSemua album foto terbuka rapi di galeri... lengkap dengan tanggal dan lokasinya.",
+      "pauseMs": 420
+    },
+    {
+      "id": "team_timeline",
+      "text": "Kamu juga bisa mengenal sepuluh mahasiswa Universitas Mataram dan dosen pembimbingnya.\nPlus memantau jadwal pengabdian selama empat puluh lima hari secara transparan.",
+      "pauseMs": 420
+    },
+    {
+      "id": "cta",
+      "text": "Satu portal publik, untuk cerita dan transparansi pengabdian nyata.<break time=\"350ms\"/>\nYuk, kunjungi kknspace.vercel.app sekarang.",
+      "spokenText": "Satu portal publik, untuk cerita dan transparansi pengabdian nyata.<break time=\"350ms\"/>\nYuk, kunjungi portal resmi KKN Speis sekarang.",
+      "pauseMs": 500
+    }
+  ]
+}
