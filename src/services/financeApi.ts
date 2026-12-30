@@ -63,8 +63,7 @@ export const financeTransactionFormSchema = z.object({
     .max(150, 'Penerima / Vendor maksimal 150 karakter')
     .optional(),
   programId: z
-    .string()
-    .uuid()
+    .union([z.string().uuid('Program kerja tidak valid'), z.literal('')])
     .nullable()
     .optional(),
 })
@@ -305,7 +304,7 @@ export async function createFinanceTransaction(params: {
       description: parsed.description,
       spending_purpose: parsed.spendingPurpose?.trim() || null,
       recipient_or_vendor: parsed.recipientOrVendor?.trim() || null,
-      program_id: parsed.programId || null,
+      program_id: parsed.programId && parsed.programId.trim() !== '' ? parsed.programId : null,
       book_id: targetBookId,
       transaction_date: parsed.transactionDate,
       recorded_by: userId,

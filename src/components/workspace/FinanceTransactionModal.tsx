@@ -366,7 +366,10 @@ export const FinanceTransactionModal: React.FC<FinanceTransactionModalProps> = (
               id="tx-program"
               disabled={isBusy}
               className="flex h-10 w-full rounded-md border border-warm-300 bg-white px-3 py-2 text-xs text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-500"
-              {...register('programId')}
+              {...register('programId', {
+                setValueAs: (v: unknown) =>
+                  typeof v === 'string' && v.trim() === '' ? null : v,
+              })}
             >
               <option value="">— Bukan bagian program spesifik —</option>
               {workPrograms.map((prog) => (
@@ -375,6 +378,9 @@ export const FinanceTransactionModal: React.FC<FinanceTransactionModalProps> = (
                 </option>
               ))}
             </select>
+            {errors.programId && (
+              <p className="text-[11px] text-rose-600">{errors.programId.message}</p>
+            )}
           </div>
         </div>
 
