@@ -222,6 +222,8 @@ export const ProgramsWorkspacePage: React.FC = () => {
     register,
     handleSubmit,
     reset,
+    watch,
+    setValue,
     formState: { errors },
   } = useForm<WorkProgramFormInput>({
     resolver: zodResolver(workProgramFormSchema),
@@ -1061,9 +1063,30 @@ export const ProgramsWorkspacePage: React.FC = () => {
             </div>
             <div className="space-y-1.5">
               <label htmlFor="prog-budget" className="text-xs font-medium text-charcoal block">
-                Anggaran Rencana (Rp)
+                Anggaran Rencana
               </label>
-              <Input id="prog-budget" type="number" min={0} step="1000" {...register('plannedBudget', { valueAsNumber: true })} />
+              <Input
+                id="prog-budget"
+                type="text"
+                inputMode="numeric"
+                placeholder="Rp 100.000"
+                value={
+                  Number(watch('plannedBudget') || 0) > 0
+                    ? `Rp ${new Intl.NumberFormat('id-ID').format(Math.floor(Number(watch('plannedBudget'))))}`
+                    : ''
+                }
+                onChange={(e) => {
+                  const digits = e.target.value.replace(/\D/g, '')
+                  const parsed = digits ? Number(digits) : 0
+                  setValue('plannedBudget', Number.isFinite(parsed) ? parsed : 0, {
+                    shouldValidate: true,
+                    shouldDirty: true,
+                  })
+                }}
+              />
+              {errors.plannedBudget && (
+                <p className="text-[11px] text-red-600">{errors.plannedBudget.message}</p>
+              )}
             </div>
           </div>
 
