@@ -5,12 +5,11 @@ import { useQuery } from '@tanstack/react-query'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { PublicDocPhoto } from '@/components/public/PublicDocPhoto'
+import { PublicDocPhoto, usePublicDocumentationMedia } from '@/components/public/PublicDocPhoto'
 import { useImageViewerZoom } from '@/hooks/useImageViewerZoom'
 import {
   fetchPublicDocumentationDetail,
   fetchPublicDocumentationList,
-  fetchPublicDocumentationPhotoUrl,
 } from '@/services/publicApi'
 import { formatPublicDate } from '@/lib/publicFormat'
 import { SeoHead } from '@/components/seo/SeoHead'
@@ -22,9 +21,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Images,
+  Loader2,
   MapPin,
   Maximize2,
   Minimize2,
+  Play,
   RotateCcw,
   Tag,
   X,
@@ -35,13 +36,35 @@ import { cn } from '@/lib/utils'
 
 // ─── Lightbox ────────────────────────────────────────────
 interface LightboxProps {
-  fileId: string
+  fileIds: string[]
+  currentIndex: number
+  onChangeIndex: (idx: number) => void
   assetId: string
-  alt: string
+  title: string
   onClose: () => void
 }
 
-const Lightbox: React.FC<LightboxProps> = ({ fileId, assetId, alt, onClose }) => {
+const Lightbox: React.FC<LightboxProps> = ({
+  fileIds,
+  currentIndex,
+  onChangeIndex,
+  assetId,
+  title,
+  onClose,
+}) => {
+  const activeFileId = fileIds[currentIndex] ?? null
+  const alt = `${title} — Media ${currentIndex + 1}`
+  const { data: activeMedia } = usePublicDocumentationMedia(activeFileId, assetId)
+  const isVideo = Boolean(activeMedia?.mimeType?.startsWith('video/'))
+
+  const handlePrev = useCallback(() => {
+    if (currentIndex > 0) onChangeIndex(currentIndex - 1)
+  }, [currentIndex, onChangeIndex])
+
+  const handleNext = useCallback(() => {
+    if (currentIndex < fileIds.length - 1) onChangeIndex(currentIndex + 1)
+  }, [currentIndex, fileIds.length, onChangeIndex])
+
   const {
     scale,
     offset,
@@ -59,10 +82,12 @@ const Lightbox: React.FC<LightboxProps> = ({ fileId, assetId, alt, onClose }) =>
   } = useImageViewerZoom({
     open: true,
     onClose,
-    resetKey: fileId,
+    onPrev: fileIds.length > 1 ? handlePrev : undefined,
+    onNext: fileIds.length > 1 ? handleNext : undefined,
+    resetKey: `${currentIndex}-${activeFileId ?? ''}`,
   })
 
-  if (typeof document === 'undefined') return null
+  if (typeof document === 'undefined' || !activeFileId) return null
 
   return createPortal(
     <div
@@ -75,47 +100,56 @@ const Lightbox: React.FC<LightboxProps> = ({ fileId, assetId, alt, onClose }) =>
     >
       {/* Top Toolbar */}
       <div
-        className="flex items-center justify-between px-4 py-3 bg-charcoal/70 border-b border-white/10 shrink-0"
+        className="flex items-center justify-between px-4 py-3 bg-charcoal/70 border-b border-white/10 shrink-0 gap-2"
         onClick={(e) => e.stopPropagation()}
       >
-        <p className="text-xs sm:text-sm font-medium text-white truncate pr-4 max-w-xl">
-          {alt}
-        </p>
+        <div className="min-w-0 pr-2">
+          <p className="text-xs sm:text-sm font-medium text-white truncate max-w-xl">
+            {alt}
+          </p>
+          {fileIds.length > 1 && (
+            <p className="text-[11px] text-white/60">
+              {currentIndex + 1} / {fileIds.length}
+            </p>
+          )}
+        </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <div className="flex items-center gap-0.5 bg-white/10 rounded-lg p-0.5 border border-white/15">
-            <button
-              type="button"
-              onClick={zoomOut}
-              disabled={scale <= 1}
-              className="p-1.5 rounded text-white/80 hover:text-white hover:bg-white/10 disabled:opacity-30"
-              aria-label="Perkecil zoom"
-            >
-              <ZoomOut className="h-4 w-4" />
-            </button>
-            <span className="px-2 text-[11px] font-mono min-w-10 text-center">
-              {Math.round(scale * 100)}%
-            </span>
-            <button
-              type="button"
-              onClick={zoomIn}
-              disabled={scale >= 4}
-              className="p-1.5 rounded text-white/80 hover:text-white hover:bg-white/10 disabled:opacity-30"
-              aria-label="Perbesar zoom"
-            >
-              <ZoomIn className="h-4 w-4" />
-            </button>
-            {scale > 1 && (
+          {!isVideo && (
+            <div className="flex items-center gap-0.5 bg-white/10 rounded-lg p-0.5 border border-white/15">
               <button
                 type="button"
-                onClick={resetZoom}
-                className="p-1.5 rounded text-emerald-300 hover:text-white hover:bg-white/10"
-                aria-label="Reset zoom"
+                onClick={zoomOut}
+                disabled={scale <= 1}
+                className="p-1.5 rounded text-white/80 hover:text-white hover:bg-white/10 disabled:opacity-30"
+                aria-label="Perkecil zoom"
               >
-                <RotateCcw className="h-4 w-4" />
+                <ZoomOut className="h-4 w-4" />
               </button>
-            )}
-          </div>
+              <span className="px-2 text-[11px] font-mono min-w-10 text-center">
+                {Math.round(scale * 100)}%
+              </span>
+              <button
+                type="button"
+                onClick={zoomIn}
+                disabled={scale >= 4}
+                className="p-1.5 rounded text-white/80 hover:text-white hover:bg-white/10 disabled:opacity-30"
+                aria-label="Perbesar zoom"
+              >
+                <ZoomIn className="h-4 w-4" />
+              </button>
+              {scale > 1 && (
+                <button
+                  type="button"
+                  onClick={resetZoom}
+                  className="p-1.5 rounded text-emerald-300 hover:text-white hover:bg-white/10"
+                  aria-label="Reset zoom"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          )}
 
           {canFullscreen && (
             <button
@@ -142,33 +176,85 @@ const Lightbox: React.FC<LightboxProps> = ({ fileId, assetId, alt, onClose }) =>
       {/* Stage */}
       <div
         ref={stageRef}
-        className="flex-1 flex items-center justify-center p-4 overflow-hidden touch-none"
+        className="relative flex-1 flex items-center justify-center p-3 sm:p-6 overflow-hidden touch-none"
       >
-        <div
-          className={`max-h-[85vh] max-w-[92vw] flex items-center justify-center will-change-transform ${
-            isDragging ? '' : 'transition-transform duration-150 ease-out'
-          } ${
-            scale > 1 ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-zoom-in'
-          }`}
-          style={{
-            transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})`,
-          }}
-          {...pointerHandlers}
-          onClick={(e) => e.stopPropagation()}
-          onDoubleClick={(e) => {
-            e.stopPropagation()
-            toggleZoom()
-          }}
-        >
-          <PublicDocPhoto
-            fileId={fileId}
-            assetId={assetId}
-            alt={alt}
-            aspectClass=""
-            fit="contain"
-            className="max-h-[85vh] max-w-[92vw] h-auto w-auto bg-transparent"
-          />
-        </div>
+        {fileIds.length > 1 && (
+          <>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                handlePrev()
+              }}
+              disabled={currentIndex === 0}
+              aria-label="Foto sebelumnya"
+              className="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-20 p-2.5 sm:p-3 rounded-full bg-charcoal/75 text-white hover:bg-charcoal border border-white/20 disabled:opacity-20 transition-all shadow-lg"
+            >
+              <ChevronLeft className="h-5 w-5 sm:h-6 sm:w-6" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                handleNext()
+              }}
+              disabled={currentIndex === fileIds.length - 1}
+              aria-label="Foto berikutnya"
+              className="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-20 p-2.5 sm:p-3 rounded-full bg-charcoal/75 text-white hover:bg-charcoal border border-white/20 disabled:opacity-20 transition-all shadow-lg"
+            >
+              <ChevronRight className="h-5 w-5 sm:h-6 sm:w-6" />
+            </button>
+          </>
+        )}
+
+        {isVideo ? (
+          <div
+            className="max-h-[84vh] max-w-[92vw] w-full flex items-center justify-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <PublicDocPhoto
+              key={activeFileId}
+              fileId={activeFileId}
+              assetId={assetId}
+              alt={alt}
+              aspectClass=""
+              fit="contain"
+              interactiveVideo
+              className="max-h-[84vh] max-w-[92vw] w-full bg-transparent"
+              imgClassName="max-h-[84vh] max-w-[92vw] rounded-lg"
+              fallbackClassName="text-white/80"
+            />
+          </div>
+        ) : (
+          <div
+            className={`max-h-[84vh] max-w-[92vw] flex items-center justify-center will-change-transform ${
+              isDragging ? '' : 'transition-transform duration-150 ease-out'
+            } ${
+              scale > 1 ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-zoom-in'
+            }`}
+            style={{
+              transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})`,
+            }}
+            {...pointerHandlers}
+            onClick={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => {
+              e.stopPropagation()
+              toggleZoom()
+            }}
+          >
+            <PublicDocPhoto
+              key={activeFileId}
+              fileId={activeFileId}
+              assetId={assetId}
+              alt={alt}
+              aspectClass=""
+              fit="contain"
+              className="max-h-[84vh] max-w-[92vw] h-auto w-auto bg-transparent"
+              imgClassName="max-h-[84vh] max-w-[92vw] w-auto h-auto rounded-md shadow-2xl"
+              fallbackClassName="text-white/80"
+            />
+          </div>
+        )}
       </div>
     </div>,
     document.body
@@ -187,12 +273,27 @@ const PhotoCarousel: React.FC<CarouselProps> = ({ fileIds, assetId, title }) => 
   const [lightboxOpen, setLightboxOpen] = useState(false)
   const touchStartX = useRef<number | null>(null)
 
-  const goTo = useCallback((idx: number) => {
-    setCurrent(Math.max(0, Math.min(idx, fileIds.length - 1)))
-  }, [fileIds.length])
+  // Reset active slide when switching to another documentation album
+  useEffect(() => {
+    setCurrent(0)
+    setLightboxOpen(false)
+  }, [assetId])
 
-  const prev = () => goTo(current - 1)
-  const next = () => goTo(current + 1)
+  const safeCurrent = fileIds.length > 0 ? Math.min(current, fileIds.length - 1) : 0
+  const currentFileId = fileIds[safeCurrent] ?? null
+
+  const { data: activeMedia } = usePublicDocumentationMedia(currentFileId, assetId)
+  const isCurrentVideo = Boolean(activeMedia?.mimeType?.startsWith('video/'))
+
+  const goTo = useCallback(
+    (idx: number) => {
+      setCurrent(Math.max(0, Math.min(idx, fileIds.length - 1)))
+    },
+    [fileIds.length]
+  )
+
+  const prev = useCallback(() => goTo(safeCurrent - 1), [goTo, safeCurrent])
+  const next = useCallback(() => goTo(safeCurrent + 1), [goTo, safeCurrent])
 
   // Keyboard navigation
   useEffect(() => {
@@ -203,7 +304,7 @@ const PhotoCarousel: React.FC<CarouselProps> = ({ fileIds, assetId, title }) => 
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [current, lightboxOpen])
+  }, [prev, next, lightboxOpen])
 
   // Touch swipe
   const onTouchStart = (e: React.TouchEvent) => {
@@ -219,7 +320,7 @@ const PhotoCarousel: React.FC<CarouselProps> = ({ fileIds, assetId, title }) => 
     touchStartX.current = null
   }
 
-  if (fileIds.length === 0) {
+  if (fileIds.length === 0 || !currentFileId) {
     return (
       <div className="aspect-[4/3] rounded-xl bg-warm-200 flex items-center justify-center text-charcoal-muted">
         <Images className="h-10 w-10 opacity-30" />
@@ -227,47 +328,71 @@ const PhotoCarousel: React.FC<CarouselProps> = ({ fileIds, assetId, title }) => 
     )
   }
 
-  const currentFileId = fileIds[current]
-
   return (
     <div className="space-y-3">
       {/* Main slide */}
       <div
-        className="relative select-none rounded-xl overflow-hidden"
+        className="relative select-none rounded-xl overflow-hidden bg-warm-100/80"
         onTouchStart={onTouchStart}
         onTouchEnd={onTouchEnd}
       >
-        <button
-          className="w-full text-left"
-          onClick={() => setLightboxOpen(true)}
-          title="Klik untuk memperbesar"
-          type="button"
-        >
-          <PublicDocPhoto
-            fileId={currentFileId}
-            assetId={assetId}
-            alt={`${title} — Foto ${current + 1}`}
-            aspectClass="aspect-[4/3]"
-            className="w-full cursor-zoom-in"
-          />
-        </button>
+        {isCurrentVideo ? (
+          <div className="relative w-full">
+            <PublicDocPhoto
+              key={currentFileId}
+              fileId={currentFileId}
+              assetId={assetId}
+              alt={`${title} — Video ${safeCurrent + 1}`}
+              aspectClass="aspect-[4/3]"
+              interactiveVideo
+              className="w-full"
+            />
+            <button
+              type="button"
+              onClick={() => setLightboxOpen(true)}
+              aria-label="Perbesar video"
+              title="Perbesar video"
+              className="absolute top-3 right-3 z-10 rounded-full bg-charcoal/70 p-2 text-white hover:bg-charcoal/90 transition-colors backdrop-blur-sm"
+            >
+              <Maximize2 className="h-4 w-4" />
+            </button>
+          </div>
+        ) : (
+          <button
+            className="block w-full text-left"
+            onClick={() => setLightboxOpen(true)}
+            title="Klik untuk memperbesar"
+            type="button"
+          >
+            <PublicDocPhoto
+              key={currentFileId}
+              fileId={currentFileId}
+              assetId={assetId}
+              alt={`${title} — Foto ${safeCurrent + 1}`}
+              aspectClass="aspect-[4/3]"
+              className="w-full cursor-zoom-in"
+            />
+          </button>
+        )}
 
         {/* Prev / Next buttons */}
         {fileIds.length > 1 && (
           <>
             <button
+              type="button"
               onClick={prev}
-              disabled={current === 0}
+              disabled={safeCurrent === 0}
               aria-label="Foto sebelumnya"
-              className="absolute left-3 top-1/2 -translate-y-1/2 rounded-full bg-charcoal/60 p-1.5 text-white hover:bg-charcoal/80 disabled:opacity-30 transition-all"
+              className="absolute left-3 top-1/2 -translate-y-1/2 z-10 rounded-full bg-charcoal/60 p-2 text-white hover:bg-charcoal/80 disabled:opacity-30 transition-all"
             >
               <ChevronLeft className="h-5 w-5" />
             </button>
             <button
+              type="button"
               onClick={next}
-              disabled={current === fileIds.length - 1}
+              disabled={safeCurrent === fileIds.length - 1}
               aria-label="Foto berikutnya"
-              className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-charcoal/60 p-1.5 text-white hover:bg-charcoal/80 disabled:opacity-30 transition-all"
+              className="absolute right-3 top-1/2 -translate-y-1/2 z-10 rounded-full bg-charcoal/60 p-2 text-white hover:bg-charcoal/80 disabled:opacity-30 transition-all"
             >
               <ChevronRight className="h-5 w-5" />
             </button>
@@ -275,8 +400,8 @@ const PhotoCarousel: React.FC<CarouselProps> = ({ fileIds, assetId, title }) => 
         )}
 
         {/* Counter */}
-        <span className="absolute bottom-3 right-3 rounded-full bg-charcoal/70 px-2.5 py-1 text-[11px] text-white backdrop-blur-sm">
-          {current + 1} / {fileIds.length}
+        <span className="pointer-events-none absolute bottom-3 right-3 z-10 rounded-full bg-charcoal/70 px-2.5 py-1 text-[11px] text-white backdrop-blur-sm">
+          {safeCurrent + 1} / {fileIds.length}
         </span>
       </div>
 
@@ -288,14 +413,15 @@ const PhotoCarousel: React.FC<CarouselProps> = ({ fileIds, assetId, title }) => 
               key={fid}
               onClick={() => goTo(idx)}
               type="button"
-              aria-label={`Foto ${idx + 1}`}
+              aria-label={`Media ${idx + 1}`}
+              aria-pressed={idx === safeCurrent}
               className={cn(
-                'flex-none rounded-lg overflow-hidden border-2 transition-all',
-                idx === current
-                  ? 'border-sage-700 ring-2 ring-sage-200'
-                  : 'border-transparent opacity-60 hover:opacity-90'
+                'relative flex-none rounded-lg overflow-hidden border-2 transition-all',
+                idx === safeCurrent
+                  ? 'border-sage-700 ring-2 ring-sage-200 opacity-100'
+                  : 'border-transparent opacity-65 hover:opacity-95'
               )}
-              style={{ width: 72, height: 54 }}
+              style={{ width: 76, height: 56 }}
             >
               <ThumbnailImg fileId={fid} assetId={assetId} idx={idx} title={title} />
             </button>
@@ -306,9 +432,11 @@ const PhotoCarousel: React.FC<CarouselProps> = ({ fileIds, assetId, title }) => 
       {/* Lightbox */}
       {lightboxOpen && (
         <Lightbox
-          fileId={currentFileId}
+          fileIds={fileIds}
+          currentIndex={safeCurrent}
+          onChangeIndex={goTo}
           assetId={assetId}
-          alt={`${title} — Foto ${current + 1}`}
+          title={title}
           onClose={() => setLightboxOpen(false)}
         />
       )}
@@ -316,27 +444,61 @@ const PhotoCarousel: React.FC<CarouselProps> = ({ fileIds, assetId, title }) => 
   )
 }
 
-// Small thumbnail that fetches its own URL
+// Thumbnail sharing the exact same signed-URL cache as main preview and lightbox
 const ThumbnailImg: React.FC<{ fileId: string; assetId: string; idx: number; title: string }> = ({
-  fileId, assetId, idx, title,
+  fileId,
+  assetId,
+  idx,
+  title,
 }) => {
   const [err, setErr] = useState(false)
-  const { data: url } = useQuery({
-    queryKey: ['public-doc-photo', fileId, assetId],
-    queryFn: () => fetchPublicDocumentationPhotoUrl(fileId, assetId),
-    enabled: !!fileId,
-    staleTime: 240_000,
-  })
+  const { data: media, isLoading } = usePublicDocumentationMedia(fileId, assetId)
 
-  if (!url || err) {
-    return <div className="w-full h-full bg-warm-300 flex items-center justify-center text-[10px] text-charcoal-muted">{idx + 1}</div>
+  useEffect(() => {
+    setErr(false)
+  }, [fileId, media?.signedUrl])
+
+  if (isLoading) {
+    return (
+      <div className="w-full h-full bg-warm-200 flex items-center justify-center">
+        <Loader2 className="h-3.5 w-3.5 animate-spin text-sage-500" />
+      </div>
+    )
   }
+
+  if (!media?.signedUrl || err) {
+    return (
+      <div className="w-full h-full bg-warm-200 flex items-center justify-center text-[10px] font-medium text-charcoal-muted">
+        {idx + 1}
+      </div>
+    )
+  }
+
+  if (media.mimeType?.startsWith('video/')) {
+    return (
+      <div className="relative w-full h-full bg-charcoal">
+        <video
+          src={media.signedUrl}
+          muted
+          playsInline
+          preload="metadata"
+          onError={() => setErr(true)}
+          className="w-full h-full object-cover opacity-85"
+        />
+        <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-charcoal/25">
+          <Play className="h-4 w-4 text-white fill-current drop-shadow" />
+        </span>
+      </div>
+    )
+  }
+
   return (
     <img
-      src={url}
+      src={media.signedUrl}
       alt={`${title} thumbnail ${idx + 1}`}
       onError={() => setErr(true)}
       loading="lazy"
+      decoding="async"
       className="w-full h-full object-cover"
     />
   )

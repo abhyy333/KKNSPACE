@@ -317,33 +317,127 @@ export async function fetchPublicDocumentationCategories(): Promise<PublicDocume
   }))
 }
 
+export type PublicMediaErrorCode =
+  | 'MISSING_URL'
+  | 'FORBIDDEN'
+  | 'NOT_FOUND'
+  | 'SIGNED_URL_FAILED'
+  | 'NETWORK_ERROR'
+
+export class PublicMediaError extends Error {
+  code: PublicMediaErrorCode
+  status?: number
+  retryable: boolean
+
+  constructor(code: PublicMediaErrorCode, message: string, options?: { status?: number; retryable?: boolean }) {
+    super(message)
+    this.name = 'PublicMediaError'
+    this.code = code
+    this.status = options?.status
+    this.retryable = options?.retryable ?? (code === 'NETWORK_ERROR' || code === 'SIGNED_URL_FAILED')
+  }
+}
+
+export interface PublicDocumentationMedia {
+  signedUrl: string
+  expiresIn: number
+  expiresAt: number
+  mimeType: string | null
+}
+
 /**
- * Get a public signed URL for a documentation photo via Edge Function.
- * Only works for files belonging to published media_assets.
+ * Get a public signed URL + metadata (mimeType, expiry) for a documentation photo/video via Edge Function.
+ * Only works for files belonging to published media_assets or activity_documentations.
  */
-export async function fetchPublicDocumentationPhotoUrl(
+export async function fetchPublicDocumentationMedia(
   fileId: string,
   assetId?: string
-): Promise<string | null> {
-  if (!fileId) return null
+): Promise<PublicDocumentationMedia> {
+  if (!fileId) {
+    throw new PublicMediaError('MISSING_URL', 'Referensi berkas media belum tersedia.', {
+      retryable: false,
+    })
+  }
 
   const params = new URLSearchParams({ fileId })
   if (assetId) params.set('assetId', assetId)
 
   const url = `${env.VITE_SUPABASE_URL}/functions/v1/public-documentation-photo?${params.toString()}`
 
+  let response: Response
   try {
-    const response = await fetch(url, {
+    response = await fetch(url, {
       method: 'GET',
       headers: {
         apikey: env.VITE_SUPABASE_PUBLISHABLE_KEY,
       },
     })
+  } catch {
+    throw new PublicMediaError(
+      'NETWORK_ERROR',
+      'Koneksi jaringan gagal saat memuat media. Periksa koneksi Anda lalu coba lagi.',
+      { retryable: true }
+    )
+  }
 
-    if (!response.ok) return null
+  const payload = (await response.json().catch(() => null)) as {
+    signedUrl?: string
+    expiresIn?: number
+    mimeType?: string
+    error?: string
+  } | null
 
-    const payload = (await response.json().catch(() => null)) as { signedUrl?: string } | null
-    return typeof payload?.signedUrl === 'string' ? payload.signedUrl : null
+  if (!response.ok) {
+    if (response.status === 403) {
+      throw new PublicMediaError(
+        'FORBIDDEN',
+        payload?.error || 'Akses ke media ini ditolak.',
+        { status: 403, retryable: false }
+      )
+    }
+    if (response.status === 404) {
+      throw new PublicMediaError(
+        'NOT_FOUND',
+        payload?.error || 'Objek media tidak ditemukan atau belum dipublikasikan.',
+        { status: 404, retryable: false }
+      )
+    }
+    throw new PublicMediaError(
+      'SIGNED_URL_FAILED',
+      payload?.error || 'Gagal membuat tautan sementara untuk media.',
+      { status: response.status, retryable: true }
+    )
+  }
+
+  if (typeof payload?.signedUrl !== 'string' || !payload.signedUrl.trim()) {
+    throw new PublicMediaError(
+      'MISSING_URL',
+      'Tautan media tidak tersedia dari server.',
+      { status: response.status, retryable: true }
+    )
+  }
+
+  const expiresIn = typeof payload.expiresIn === 'number' && payload.expiresIn > 0 ? payload.expiresIn : 300
+  return {
+    signedUrl: payload.signedUrl,
+    expiresIn,
+    expiresAt: Date.now() + expiresIn * 1000,
+    mimeType: typeof payload.mimeType === 'string' ? payload.mimeType : null,
+  }
+}
+
+/**
+ * Get a public signed URL for a documentation photo via Edge Function.
+ * Only works for files belonging to published media_assets or activity_documentations.
+ */
+export async function fetchPublicDocumentationPhotoUrl(
+  fileId: string,
+  assetId?: string
+): Promise<string | null> {
+  if (!fileId) return null
+  try {
+    const media = await fetchPublicDocumentationMedia(fileId, assetId)
+    return media.signedUrl
   } catch {
     return null
   }
