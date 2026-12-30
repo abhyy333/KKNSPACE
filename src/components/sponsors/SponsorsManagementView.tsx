@@ -144,14 +144,30 @@ export const SponsorsManagementView: React.FC<SponsorsManagementViewProps> = ({ 
   }
 
   if (activeTab === 'pipeline') {
-    filterParams.partnership_status = pipelineFilter
+    if (pipelineFilter === 'all') {
+      filterParams.partnership_statuses = [
+        'prospek',
+        'dihubungi',
+        'negosiasi',
+        'tidak_dilanjutkan',
+      ]
+    } else {
+      filterParams.partnership_status = pipelineFilter
+    }
   } else if (activeTab === 'directory') {
+    filterParams.partnership_statuses = ['dikonfirmasi', 'selesai']
     filterParams.publication_status = publicationFilter
   } else if (activeTab === 'publication_requests') {
     filterParams.publication_status = 'pending_approval'
   }
 
-  const { data: sponsorsList = [], isLoading: listLoading, refetch: refetchList } = useQuery({
+  const {
+    data: sponsorsList = [],
+    isLoading: listLoading,
+    isError: listIsError,
+    error: listError,
+    refetch: refetchList,
+  } = useQuery({
     queryKey: ['sponsors-list', filterParams],
     queryFn: () => fetchSponsors(filterParams),
   })
@@ -833,6 +849,18 @@ export const SponsorsManagementView: React.FC<SponsorsManagementViewProps> = ({ 
                 <Skeleton className="h-10 w-full" />
                 <Skeleton className="h-10 w-full" />
               </div>
+            ) : listIsError ? (
+              <div className="py-12 text-center text-rose-700 p-6 space-y-3">
+                <AlertTriangle className="h-8 w-8 text-rose-500 mx-auto" />
+                <h4 className="text-sm font-semibold text-charcoal">Gagal memuat data calon sponsor</h4>
+                <p className="text-xs text-charcoal-muted max-w-md mx-auto">
+                  {listError instanceof Error ? listError.message : 'Terjadi kendala saat mengambil data dari server.'}
+                </p>
+                <Button size="sm" variant="outline" onClick={refreshAll} className="text-xs gap-1.5">
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>Coba Lagi</span>
+                </Button>
+              </div>
             ) : sponsorsList.length === 0 ? (
               <div className="py-12 text-center text-charcoal-muted p-6">
                 <Building2 className="h-8 w-8 text-warm-400 mx-auto mb-2 opacity-60" />
@@ -1069,6 +1097,18 @@ export const SponsorsManagementView: React.FC<SponsorsManagementViewProps> = ({ 
               <Skeleton className="h-48 w-full rounded-2xl" />
               <Skeleton className="h-48 w-full rounded-2xl" />
               <Skeleton className="h-48 w-full rounded-2xl" />
+            </div>
+          ) : listIsError ? (
+            <div className="py-12 text-center text-rose-700 bg-white border border-rose-200 rounded-2xl p-6 space-y-3">
+              <AlertTriangle className="h-8 w-8 text-rose-500 mx-auto" />
+              <h4 className="text-sm font-semibold text-charcoal">Gagal memuat direktori sponsor resmi</h4>
+              <p className="text-xs text-charcoal-muted max-w-md mx-auto">
+                {listError instanceof Error ? listError.message : 'Terjadi kendala saat mengambil data sponsor dari server.'}
+              </p>
+              <Button size="sm" variant="outline" onClick={refreshAll} className="text-xs gap-1.5">
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Coba Lagi</span>
+              </Button>
             </div>
           ) : sponsorsList.length === 0 ? (
             <div className="py-12 text-center text-charcoal-muted bg-white border border-warm-200 rounded-2xl p-6">

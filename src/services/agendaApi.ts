@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { supabase } from '@/lib/supabase'
+import { resolveProfilesByIds } from '@/lib/profileLookup'
 import { uploadPrivateFile } from './storageApi'
 import type {
   CalendarEvent,
@@ -180,7 +181,6 @@ export async function fetchCalendarEvents(options?: {
       related_timeline_stage_id,
       created_at,
       updated_at,
-      created_by_profile:profiles!calendar_events_created_by_fkey(id, full_name),
       pic_profile:profiles!calendar_events_pic_id_fkey(id, full_name),
       steps:agenda_activity_steps(
         id,
@@ -208,11 +208,15 @@ export async function fetchCalendarEvents(options?: {
     throw new Error(`Gagal memuat agenda kalender: ${error.message}`)
   }
 
-  const list = ((data as any[]) ?? []).map((row) => ({
+  const rawRows = (data as any[]) ?? []
+  const creatorProfiles = await resolveProfilesByIds(rawRows.map((r) => r.created_by))
+
+  const list = rawRows.map((row) => ({
     ...row,
-    created_by_profile: Array.isArray(row.created_by_profile)
-      ? row.created_by_profile[0]
-      : row.created_by_profile,
+    created_by_profile:
+      row.created_by && creatorProfiles[row.created_by]
+        ? { id: creatorProfiles[row.created_by].id, full_name: creatorProfiles[row.created_by].full_name }
+        : null,
     pic_profile: Array.isArray(row.pic_profile)
       ? row.pic_profile[0]
       : row.pic_profile,
@@ -252,7 +256,6 @@ export async function fetchAgendaDetail(id: string): Promise<CalendarEvent | nul
       related_timeline_stage_id,
       created_at,
       updated_at,
-      created_by_profile:profiles!calendar_events_created_by_fkey(id, full_name),
       pic_profile:profiles!calendar_events_pic_id_fkey(id, full_name),
       steps:agenda_activity_steps(
         id,
@@ -279,11 +282,13 @@ export async function fetchAgendaDetail(id: string): Promise<CalendarEvent | nul
   if (!data) return null
 
   const d = data as any
+  const creatorProfiles = await resolveProfilesByIds([d.created_by])
   return {
     ...d,
-    created_by_profile: Array.isArray(d.created_by_profile)
-      ? d.created_by_profile[0]
-      : d.created_by_profile,
+    created_by_profile:
+      d.created_by && creatorProfiles[d.created_by]
+        ? { id: creatorProfiles[d.created_by].id, full_name: creatorProfiles[d.created_by].full_name }
+        : null,
     pic_profile: Array.isArray(d.pic_profile)
       ? d.pic_profile[0]
       : d.pic_profile,

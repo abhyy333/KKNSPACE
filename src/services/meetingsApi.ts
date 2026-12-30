@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase'
+import { resolveProfilesByIds } from '@/lib/profileLookup'
 import type {
   Meeting,
   MeetingAgendaItem,
@@ -101,11 +102,23 @@ export async function fetchMeetingById(id: string): Promise<MeetingDetail> {
     .eq('meeting_id', id)
     .maybeSingle()
 
-  // Attendees with profiles
-  const { data: attendees } = await supabase
+  // Attendees with resolved profiles (supports historical snapshots too)
+  const { data: rawAttendees } = await supabase
     .from('meeting_attendees')
-    .select('*, profile:profiles(full_name, avatar_file_id)')
+    .select('*')
     .eq('meeting_id', id)
+
+  const attendeeList = (rawAttendees as any[]) || []
+  const attendeeProfiles = await resolveProfilesByIds(attendeeList.map((a) => a.user_id))
+  const attendees = attendeeList.map((a) => ({
+    ...a,
+    profile: a.user_id && attendeeProfiles[a.user_id]
+      ? {
+          full_name: attendeeProfiles[a.user_id].full_name,
+          avatar_file_id: attendeeProfiles[a.user_id].avatar_file_id,
+        }
+      : null,
+  }))
 
   // Decisions with responsible profiles
   const { data: decisions } = await supabase

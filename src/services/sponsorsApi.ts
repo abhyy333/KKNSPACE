@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase'
 import { env } from '@/lib/env'
 import { fetchOfficialKknMembers } from '@/services/dashboardApi'
+import { resolveProfilesByIds } from '@/lib/profileLookup'
 import type {
   Sponsor,
   SponsorCommunication,
@@ -22,6 +23,7 @@ import type {
 
 export interface SponsorFilterParams {
   partnership_status?: SponsorPartnershipStatus | 'all'
+  partnership_statuses?: SponsorPartnershipStatus[]
   publication_status?: SponsorPublicationStatus | 'all'
   category?: SponsorCategory | 'all'
   contribution_type?: SponsorContributionType | 'all'
@@ -75,10 +77,20 @@ const SPONSOR_SELECT_FIELDS = `
   created_at,
   updated_at,
   pic_profile:profiles!sponsors_pic_user_id_fkey(full_name, phone),
-  creator_profile:profiles!sponsors_created_by_profile_fkey(full_name),
   approver_profile:profiles!sponsors_approved_by_profile_fkey(full_name),
   package:sponsorship_packages(id, tier_key, display_name, badge_label, description, default_benefits)
 `
+
+async function hydrateSponsorCreators(rows: Sponsor[]): Promise<Sponsor[]> {
+  if (rows.length === 0) return rows
+  const profiles = await resolveProfilesByIds(rows.map((r) => r.created_by))
+  return rows.map((r) => ({
+    ...r,
+    creator_profile: r.created_by && profiles[r.created_by]
+      ? { full_name: profiles[r.created_by].full_name }
+      : null,
+  }))
+}
 
 export async function fetchSponsors(filters?: SponsorFilterParams): Promise<Sponsor[]> {
   let query = supabase.from('sponsors').select(SPONSOR_SELECT_FIELDS)
@@ -89,7 +101,9 @@ export async function fetchSponsors(filters?: SponsorFilterParams): Promise<Spon
     query = query.eq('is_archived', false)
   }
 
-  if (filters?.partnership_status && filters.partnership_status !== 'all') {
+  if (filters?.partnership_statuses && filters.partnership_statuses.length > 0) {
+    query = query.in('partnership_status', filters.partnership_statuses)
+  } else if (filters?.partnership_status && filters.partnership_status !== 'all') {
     query = query.eq('partnership_status', filters.partnership_status)
   }
 
@@ -124,7 +138,7 @@ export async function fetchSponsors(filters?: SponsorFilterParams): Promise<Spon
     throw new Error(`Gagal memuat data sponsor: ${error.message}`)
   }
 
-  return (data || []) as unknown as Sponsor[]
+  return hydrateSponsorCreators((data || []) as unknown as Sponsor[])
 }
 
 export async function fetchSponsorById(id: string): Promise<Sponsor | null> {
@@ -138,7 +152,9 @@ export async function fetchSponsorById(id: string): Promise<Sponsor | null> {
     throw new Error(`Gagal memuat detail sponsor: ${error.message}`)
   }
 
-  return (data as unknown as Sponsor) || null
+  if (!data) return null
+  const [hydrated] = await hydrateSponsorCreators([data as unknown as Sponsor])
+  return hydrated ?? null
 }
 
 export async function createSponsor(payload: {
@@ -184,7 +200,8 @@ export async function createSponsor(payload: {
     throw new Error(`Gagal menambahkan sponsor: ${error.message}`)
   }
 
-  return data as unknown as Sponsor
+  const [hydrated] = await hydrateSponsorCreators([data as unknown as Sponsor])
+  return hydrated
 }
 
 export async function updateSponsor(
@@ -205,7 +222,8 @@ export async function updateSponsor(
     throw new Error(`Gagal memperbarui sponsor: ${error.message}`)
   }
 
-  return data as unknown as Sponsor
+  const [hydrated] = await hydrateSponsorCreators([data as unknown as Sponsor])
+  return hydrated
 }
 
 export async function submitSponsorForPublication(id: string): Promise<Sponsor> {
@@ -503,14 +521,24 @@ export async function updateSponsorshipPackage(
 
 // ----------------- Sponsor Agreements & Snapshots -----------------
 
+async function hydrateAgreementCreators(rows: SponsorAgreement[]): Promise<SponsorAgreement[]> {
+  if (rows.length === 0) return rows
+  const profiles = await resolveProfilesByIds(rows.map((r) => r.created_by))
+  return rows.map((r) => ({
+    ...r,
+    creator_profile: r.created_by && profiles[r.created_by]
+      ? { full_name: profiles[r.created_by].full_name }
+      : null,
+  }))
+}
+
 export async function fetchSponsorAgreements(sponsorId?: string): Promise<SponsorAgreement[]> {
   let query = supabase
     .from('sponsor_agreements')
     .select(`
       *,
       sponsor:sponsors(id, name, logo_file_id),
-      pic_profile:profiles!sponsor_agreements_pic_user_id_fkey(full_name, phone),
-      creator_profile:profiles!sponsor_agreements_created_by_fkey(full_name)
+      pic_profile:profiles!sponsor_agreements_pic_user_id_fkey(full_name, phone)
     `)
     .order('created_at', { ascending: false })
 
@@ -522,7 +550,7 @@ export async function fetchSponsorAgreements(sponsorId?: string): Promise<Sponso
   if (error) {
     throw new Error(`Gagal memuat kesepakatan kemitraan: ${error.message}`)
   }
-  return (data || []) as unknown as SponsorAgreement[]
+  return hydrateAgreementCreators((data || []) as unknown as SponsorAgreement[])
 }
 
 export async function createSponsorAgreement(payload: {
@@ -563,8 +591,7 @@ export async function createSponsorAgreement(payload: {
     .select(`
       *,
       sponsor:sponsors(id, name, logo_file_id),
-      pic_profile:profiles!sponsor_agreements_pic_user_id_fkey(full_name, phone),
-      creator_profile:profiles!sponsor_agreements_created_by_fkey(full_name)
+      pic_profile:profiles!sponsor_agreements_pic_user_id_fkey(full_name, phone)
     `)
     .single()
 
@@ -584,7 +611,8 @@ export async function createSponsorAgreement(payload: {
       .eq('id', payload.sponsor_id)
   }
 
-  return data as unknown as SponsorAgreement
+  const [hydrated] = await hydrateAgreementCreators([data as unknown as SponsorAgreement])
+  return hydrated
 }
 
 export async function updateSponsorAgreement(
@@ -604,15 +632,15 @@ export async function updateSponsorAgreement(
     .select(`
       *,
       sponsor:sponsors(id, name, logo_file_id),
-      pic_profile:profiles!sponsor_agreements_pic_user_id_fkey(full_name, phone),
-      creator_profile:profiles!sponsor_agreements_created_by_fkey(full_name)
+      pic_profile:profiles!sponsor_agreements_pic_user_id_fkey(full_name, phone)
     `)
     .single()
 
   if (error) {
     throw new Error(`Gagal memperbarui kesepakatan kemitraan: ${error.message}`)
   }
-  return data as unknown as SponsorAgreement
+  const [hydrated] = await hydrateAgreementCreators([data as unknown as SponsorAgreement])
+  return hydrated
 }
 
 // ----------------- Benefit Fulfillment Tracker -----------------
@@ -693,13 +721,23 @@ export async function updateBenefitFulfillment(
 
 // ----------------- Sponsor Proposal Generator (Template-based, NO AI) -----------------
 
+async function hydrateProposalAuthors(rows: SponsorProposal[]): Promise<SponsorProposal[]> {
+  if (rows.length === 0) return rows
+  const profiles = await resolveProfilesByIds(rows.map((r) => r.created_by))
+  return rows.map((r) => ({
+    ...r,
+    author_profile: r.created_by && profiles[r.created_by]
+      ? { full_name: profiles[r.created_by].full_name }
+      : null,
+  }))
+}
+
 export async function fetchSponsorProposals(): Promise<SponsorProposal[]> {
   const { data, error } = await supabase
     .from('sponsor_proposals')
     .select(`
       *,
       sponsor:sponsors(id, name),
-      author_profile:profiles!sponsor_proposals_created_by_fkey(full_name),
       sender_profile:profiles!sponsor_proposals_sent_by_fkey(full_name)
     `)
     .order('created_at', { ascending: false })
@@ -707,7 +745,7 @@ export async function fetchSponsorProposals(): Promise<SponsorProposal[]> {
   if (error) {
     throw new Error(`Gagal memuat arsip proposal sponsor: ${error.message}`)
   }
-  return (data || []) as unknown as SponsorProposal[]
+  return hydrateProposalAuthors((data || []) as unknown as SponsorProposal[])
 }
 
 export async function createSponsorProposal(payload: {
@@ -735,15 +773,15 @@ export async function createSponsorProposal(payload: {
     })
     .select(`
       *,
-      sponsor:sponsors(id, name),
-      author_profile:profiles!sponsor_proposals_created_by_fkey(full_name)
+      sponsor:sponsors(id, name)
     `)
     .single()
 
   if (error) {
     throw new Error(`Gagal membuat proposal sponsor: ${error.message}`)
   }
-  return data as unknown as SponsorProposal
+  const [hydrated] = await hydrateProposalAuthors([data as unknown as SponsorProposal])
+  return hydrated
 }
 
 export async function updateSponsorProposal(
@@ -768,15 +806,15 @@ export async function updateSponsorProposal(
     .eq('id', id)
     .select(`
       *,
-      sponsor:sponsors(id, name),
-      author_profile:profiles!sponsor_proposals_created_by_fkey(full_name)
+      sponsor:sponsors(id, name)
     `)
     .single()
 
   if (error) {
     throw new Error(`Gagal memperbarui status proposal: ${error.message}`)
   }
-  return data as unknown as SponsorProposal
+  const [hydrated] = await hydrateProposalAuthors([data as unknown as SponsorProposal])
+  return hydrated
 }
 
 // ----------------- Overview Stats (Live DB Queries) -----------------

@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase'
+import { resolveProfilesByIds } from '@/lib/profileLookup'
 import type {
   SurveyForm,
   SurveyField,
@@ -439,7 +440,7 @@ export async function fetchSurveyResponses(options?: {
 }): Promise<SurveyResponseDetail[]> {
   let query = supabase
     .from('survey_responses')
-    .select('*, form:survey_forms(*), submitter:profiles!survey_responses_submitted_by_fkey(full_name), verifier:profiles!survey_responses_verified_by_fkey(full_name)')
+    .select('*, form:survey_forms(*), verifier:profiles!survey_responses_verified_by_fkey(full_name)')
     .order('created_at', { ascending: false })
 
   if (options?.formId) {
@@ -465,13 +466,19 @@ export async function fetchSurveyResponses(options?: {
     results = results.filter((r) => r.form?.category === options.category)
   }
 
-  return results
+  const submitterProfiles = await resolveProfilesByIds(results.map((r) => r.submitted_by))
+  return results.map((r) => ({
+    ...r,
+    submitter: r.submitted_by && submitterProfiles[r.submitted_by]
+      ? { full_name: submitterProfiles[r.submitted_by].full_name }
+      : null,
+  }))
 }
 
 export async function fetchSurveyResponseById(id: string): Promise<SurveyResponseDetail> {
   const { data: response, error } = await supabase
     .from('survey_responses')
-    .select('*, form:survey_forms(*), submitter:profiles!survey_responses_submitted_by_fkey(full_name), verifier:profiles!survey_responses_verified_by_fkey(full_name)')
+    .select('*, form:survey_forms(*), verifier:profiles!survey_responses_verified_by_fkey(full_name)')
     .eq('id', id)
     .single()
 
@@ -479,13 +486,20 @@ export async function fetchSurveyResponseById(id: string): Promise<SurveyRespons
     throw new Error(`Data survei tidak ditemukan: ${error?.message}`)
   }
 
-  const { data: answers } = await supabase
-    .from('survey_answers')
-    .select('*, field:survey_fields(*)')
-    .eq('response_id', id)
+  const [{ data: answers }, submitterProfiles] = await Promise.all([
+    supabase
+      .from('survey_answers')
+      .select('*, field:survey_fields(*)')
+      .eq('response_id', id),
+    resolveProfilesByIds([(response as any).submitted_by]),
+  ])
 
+  const submitterId = (response as any).submitted_by as string | null
   return {
     ...response,
+    submitter: submitterId && submitterProfiles[submitterId]
+      ? { full_name: submitterProfiles[submitterId].full_name }
+      : null,
     answers: (answers as any[]) || [],
   }
 }

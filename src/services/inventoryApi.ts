@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase'
+import { resolveProfilesByIds } from '@/lib/profileLookup'
 import { uploadPrivateFile, getPrivateFileSignedUrl } from '@/services/storageApi'
 import { optimizeImageFile } from '@/lib/imageOptimization'
 import type {
@@ -272,7 +273,7 @@ export async function fetchInventoryItemById(id: string): Promise<InventoryItemD
   const [loansRes, handoversRes, movementsRes, photosRes] = await Promise.all([
     supabase
       .from('inventory_loans')
-      .select('*, borrower:profiles(full_name, email)')
+      .select('*')
       .eq('item_id', id)
       .order('created_at', { ascending: false }),
     supabase
@@ -282,7 +283,7 @@ export async function fetchInventoryItemById(id: string): Promise<InventoryItemD
       .order('requested_at', { ascending: false }),
     supabase
       .from('inventory_movements')
-      .select('*, user:profiles(full_name)')
+      .select('*')
       .eq('item_id', id)
       .order('movement_date', { ascending: false }),
     supabase
@@ -293,11 +294,31 @@ export async function fetchInventoryItemById(id: string): Promise<InventoryItemD
       .order('created_at', { ascending: false }),
   ])
 
+  const rawLoans = (loansRes.data as InventoryLoan[]) || []
+  const rawMovements = (movementsRes.data as InventoryMovement[]) || []
+  const profileMap = await resolveProfilesByIds([
+    ...rawLoans.map((l) => l.borrower_id),
+    ...rawMovements.map((m) => m.user_id),
+  ])
+
   return {
     ...(item as InventoryItem),
-    active_loans: loansRes.data || [],
+    active_loans: rawLoans.map((l) => ({
+      ...l,
+      borrower: l.borrower_id && profileMap[l.borrower_id]
+        ? {
+            full_name: profileMap[l.borrower_id].full_name,
+            email: profileMap[l.borrower_id].email ?? undefined,
+          }
+        : undefined,
+    })),
     handovers: handoversRes.data || [],
-    movements: movementsRes.data || [],
+    movements: rawMovements.map((m) => ({
+      ...m,
+      user: m.user_id && profileMap[m.user_id]
+        ? { full_name: profileMap[m.user_id].full_name }
+        : undefined,
+    })),
     photos: (photosRes.data as InventoryPhoto[]) || [],
   }
 }
@@ -778,7 +799,7 @@ export async function fetchInventoryLoans(itemId?: string): Promise<
 > {
   let query = supabase
     .from('inventory_loans')
-    .select('*, item:inventory_items(*), borrower:profiles(full_name, email)')
+    .select('*, item:inventory_items(*)')
     .order('created_at', { ascending: false })
 
   if (itemId) {
@@ -791,7 +812,17 @@ export async function fetchInventoryLoans(itemId?: string): Promise<
     throw new Error(`Gagal memuat data peminjaman: ${error.message}`)
   }
 
-  return (data as any) || []
+  const rows = ((data as any[]) || []) as (InventoryLoan & { item?: InventoryItem })[]
+  const profileMap = await resolveProfilesByIds(rows.map((r) => r.borrower_id))
+  return rows.map((r) => ({
+    ...r,
+    borrower: r.borrower_id && profileMap[r.borrower_id]
+      ? {
+          full_name: profileMap[r.borrower_id].full_name,
+          email: profileMap[r.borrower_id].email ?? undefined,
+        }
+      : undefined,
+  }))
 }
 
 export async function requestInventoryLoan(input: RequestLoanInput): Promise<InventoryLoan> {
