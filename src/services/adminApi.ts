@@ -158,15 +158,40 @@ async function callEdgeFunction<T>(
 
   const url = `${env.VITE_SUPABASE_URL}/functions/v1/${functionName}`
 
-  const response = await fetch(url, {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-      apikey: env.VITE_SUPABASE_PUBLISHABLE_KEY,
-      Authorization: `Bearer ${session.access_token}`,
-    },
-    body: method === 'POST' ? JSON.stringify(body ?? {}) : undefined,
-  })
+  let response: Response | null = null
+  let lastFetchErr: unknown = null
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      response = await fetch(url, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: env.VITE_SUPABASE_PUBLISHABLE_KEY,
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: method === 'POST' ? JSON.stringify(body ?? {}) : undefined,
+      })
+      lastFetchErr = null
+      break
+    } catch (err) {
+      lastFetchErr = err
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 700))
+      }
+    }
+  }
+
+  if (!response) {
+    const raw = lastFetchErr instanceof Error ? lastFetchErr.message : ''
+    throw new EdgeFunctionError(
+      /failed to fetch|network|load failed/i.test(raw) || !raw
+        ? 'Koneksi ke server gagal. Periksa jaringan internet Anda lalu coba lagi.'
+        : `Koneksi ke server gagal: ${raw}`,
+      0,
+      'NETWORK_ERROR'
+    )
+  }
 
   const payload = await response.json().catch(() => null)
 

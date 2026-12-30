@@ -40,6 +40,7 @@ export const AcceptInvitePage: React.FC = () => {
 
   const [mode, setMode] = useState<AcceptFlowMode>('loading')
   const [fatalError, setFatalError] = useState<string | null>(null)
+  const [landingError, setLandingError] = useState<string | null>(null)
   const [isActivating, setIsActivating] = useState(false)
 
   // Token parameters from URL (kept in component memory, not in localStorage)
@@ -209,21 +210,71 @@ export const AcceptInvitePage: React.FC = () => {
     }
   }, [])
 
+  const isNetworkFetchError = (err: unknown): boolean => {
+    const msg =
+      err instanceof Error
+        ? err.message
+        : typeof err === 'object' && err !== null && 'message' in err
+        ? String((err as { message?: unknown }).message ?? '')
+        : String(err ?? '')
+    const name =
+      err instanceof Error
+        ? err.name
+        : typeof err === 'object' && err !== null && 'name' in err
+        ? String((err as { name?: unknown }).name ?? '')
+        : ''
+    return (
+      name === 'AuthRetryableFetchError' ||
+      /failed to fetch|networkerror|load failed|network request failed|fetch failed|timeout/i.test(msg)
+    )
+  }
+
   // Explicit user activation trigger: Only executed when user clicks "Aktifkan Akun"
   const handleExplicitActivation = async () => {
     if (!tokenParams?.tokenHash || isActivating) return
 
     setIsActivating(true)
     setFatalError(null)
+    setLandingError(null)
 
     try {
-      // 1. Explicitly verify the token hash with Supabase Auth
-      const { data, error: otpErr } = await supabase.auth.verifyOtp({
-        token_hash: tokenParams.tokenHash,
-        type: (tokenParams.type as EmailOtpType) || 'invite',
-      })
+      // 1. Explicitly verify the token hash with Supabase Auth (retry twice on transient network errors)
+      let verifyResult: Awaited<ReturnType<typeof supabase.auth.verifyOtp>> | null = null
+      let lastThrown: unknown = null
 
-      if (otpErr || !data.session) {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const res = await supabase.auth.verifyOtp({
+            token_hash: tokenParams.tokenHash,
+            type: (tokenParams.type as EmailOtpType) || 'invite',
+          })
+          verifyResult = res
+          lastThrown = null
+          if (!res.error || !isNetworkFetchError(res.error)) {
+            break
+          }
+        } catch (err) {
+          lastThrown = err
+          if (!isNetworkFetchError(err)) {
+            throw err
+          }
+        }
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 800 * (attempt + 1)))
+        }
+      }
+
+      if (lastThrown || (verifyResult?.error && isNetworkFetchError(verifyResult.error))) {
+        setLandingError(
+          'Koneksi ke server autentikasi terputus. Pastikan internet stabil atau buka tautan ini di browser Chrome/Safari (bukan browser bawaan WhatsApp), lalu tekan Aktifkan Akun lagi.'
+        )
+        return
+      }
+
+      const data = verifyResult?.data
+      const otpErr = verifyResult?.error
+
+      if (otpErr || !data?.session) {
         const rawMsg = otpErr?.message || 'Gagal memverifikasi token aktivasi.'
         if (
           rawMsg.toLowerCase().includes('expired') ||
@@ -290,6 +341,12 @@ export const AcceptInvitePage: React.FC = () => {
       // 4. Transition to password creation step
       setMode('set_password')
     } catch (err: any) {
+      if (isNetworkFetchError(err)) {
+        setLandingError(
+          'Koneksi ke server autentikasi terputus. Pastikan internet stabil atau buka tautan ini di browser Chrome/Safari, lalu tekan Aktifkan Akun lagi.'
+        )
+        return
+      }
       setFatalError(err?.message || 'Terjadi kesalahan sistem saat memproses aktivasi akun.')
       setMode('error')
     } finally {
@@ -316,14 +373,31 @@ export const AcceptInvitePage: React.FC = () => {
     setIsSubmitting(true)
 
     try {
-      // 1. Update user password in Supabase Auth
-      const { error: pwdErr } = await supabase.auth.updateUser({
-        password,
-        data: { full_name: fullName.trim() },
-      })
+      // 1. Update user password in Supabase Auth (retry once on transient network error)
+      let pwdErr: unknown = null
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const { error } = await supabase.auth.updateUser({
+            password,
+            data: { full_name: fullName.trim() },
+          })
+          pwdErr = error
+          if (!error || !isNetworkFetchError(error)) break
+        } catch (err) {
+          pwdErr = err
+          if (!isNetworkFetchError(err)) break
+        }
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 800))
+        }
+      }
 
       if (pwdErr) {
-        setSubmitError(pwdErr.message || 'Gagal menyimpan kata sandi baru.')
+        setSubmitError(
+          isNetworkFetchError(pwdErr)
+            ? 'Koneksi ke server terputus saat menyimpan kata sandi. Periksa jaringan Anda lalu coba lagi.'
+            : (pwdErr instanceof Error ? pwdErr.message : 'Gagal menyimpan kata sandi baru.')
+        )
         return
       }
 
@@ -338,7 +412,11 @@ export const AcceptInvitePage: React.FC = () => {
         navigate('/workspace', { replace: true })
       }, 2000)
     } catch (err: any) {
-      setSubmitError(err?.message || 'Gagal menyelesaikan aktivasi akun.')
+      setSubmitError(
+        isNetworkFetchError(err)
+          ? 'Koneksi ke server terputus saat menyelesaikan aktivasi. Periksa jaringan Anda lalu tekan tombol simpan lagi.'
+          : err?.message || 'Gagal menyelesaikan aktivasi akun.'
+      )
     } finally {
       setIsSubmitting(false)
     }
@@ -572,6 +650,14 @@ export const AcceptInvitePage: React.FC = () => {
                   Klik tombol <strong>Aktifkan Akun</strong> di bawah ini untuk memverifikasi undangan dan melanjutkan ke pembuatan kata sandi pribadi Anda.
                 </p>
               </div>
+
+              {/* Transient Network Error Banner (preserves token for retry) */}
+              {landingError && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 flex items-start gap-2.5 text-xs text-red-800">
+                  <AlertCircle className="h-4 w-4 text-red-600 shrink-0 mt-0.5" />
+                  <div className="leading-relaxed">{landingError}</div>
+                </div>
+              )}
 
               {/* Explicit Activation Action */}
               <Button
