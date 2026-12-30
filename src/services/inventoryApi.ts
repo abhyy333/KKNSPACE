@@ -34,6 +34,56 @@ export interface InventoryItemDetail extends InventoryItem {
   photos?: InventoryPhoto[]
 }
 
+export const INVENTORY_OWNERSHIP_PERMISSION = 'inventory.manage_item_ownership'
+
+export interface InventoryOwnershipAuditLog {
+  id: string
+  item_id: string
+  item_code: string | null
+  item_name: string
+  previous_ownership_type: string | null
+  new_ownership_type: string
+  previous_owner_member_id: string | null
+  previous_owner_name: string | null
+  new_owner_member_id: string | null
+  new_owner_name: string | null
+  changed_by: string
+  changed_by_name: string | null
+  reason: string | null
+  changed_at: string
+}
+
+/**
+ * Fetches granular permissions explicitly granted to the currently logged-in KKN member.
+ * Returns an empty array if the RPC is not yet deployed or the user has no special permissions.
+ */
+export async function fetchMyMemberPermissions(): Promise<string[]> {
+  const { data, error } = await supabase.rpc('get_my_member_permissions')
+  if (error) {
+    if (error.code === 'PGRST202' || error.message.includes('does not exist')) {
+      return []
+    }
+    console.warn('Gagal memuat permission khusus anggota:', error.message)
+    return []
+  }
+  return Array.isArray(data) ? (data as string[]) : []
+}
+
+export async function fetchInventoryOwnershipAuditLogs(
+  itemId: string
+): Promise<InventoryOwnershipAuditLog[]> {
+  const { data, error } = await supabase
+    .from('inventory_ownership_audit_logs')
+    .select('*')
+    .eq('item_id', itemId)
+    .order('changed_at', { ascending: false })
+
+  if (error) {
+    return []
+  }
+  return (data as InventoryOwnershipAuditLog[]) || []
+}
+
 export interface CreateInventoryItemInput {
   item_code?: string
   name: string
@@ -69,6 +119,7 @@ export interface CreateInventoryItemInput {
   photo_file?: File | null
   notes?: string
   responsible_person?: string
+  ownership_change_reason?: string
 }
 
 export interface UpdateInventoryItemInput extends Partial<CreateInventoryItemInput> {
@@ -323,6 +374,9 @@ export async function createInventoryItem(input: CreateInventoryItemInput): Prom
     item_code: generatedCode,
     reconciliation_status: 'pending',
     created_by: userId,
+    ...(input.ownership_change_reason?.trim()
+      ? { last_ownership_change_reason: input.ownership_change_reason.trim() }
+      : {}),
   }
 
   let uploadedPhotoFileObj: { id: string; object_path: string } | null = null
@@ -388,10 +442,13 @@ export async function updateInventoryItem(
   id: string,
   input: UpdateInventoryItemInput
 ): Promise<InventoryItem> {
-  const { photo_file, ...rest } = input
+  const { photo_file, ownership_change_reason, ...rest } = input
   const payload: any = {
     ...rest,
     updated_at: new Date().toISOString(),
+  }
+  if (ownership_change_reason !== undefined) {
+    payload.last_ownership_change_reason = ownership_change_reason.trim() || null
   }
 
   if (photo_file) {

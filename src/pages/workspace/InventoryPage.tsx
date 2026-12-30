@@ -11,6 +11,8 @@ import {
   adjustInventoryStock,
   fetchInventoryMovements,
   fetchInventorySignedPhotoUrls,
+  fetchMyMemberPermissions,
+  INVENTORY_OWNERSHIP_PERMISSION,
   type CreateInventoryItemInput,
 } from '@/services/inventoryApi'
 import { fetchTeamDirectory } from '@/services/membersApi'
@@ -211,11 +213,23 @@ export const InventoryPage: React.FC = () => {
   const { toast } = useToast()
   const queryClient = useQueryClient()
 
+  // Granular member permissions (server-backed, never hardcoded by name)
+  const { data: myPermissions = [] } = useQuery({
+    queryKey: ['my-member-permissions', user?.id],
+    queryFn: fetchMyMemberPermissions,
+    enabled: Boolean(user?.id),
+    staleTime: 1000 * 60 * 5,
+  })
+
   // Authority Flags
   const isLeaderOrAdmin = Boolean(
     isSuperAdmin ||
     membership?.role === 'ketua' ||
     membership?.role === 'sekretaris'
+  )
+
+  const canManageOwnership = Boolean(
+    isSuperAdmin || myPermissions.includes(INVENTORY_OWNERSHIP_PERMISSION)
   )
 
   // Navigation State
@@ -379,7 +393,7 @@ export const InventoryPage: React.FC = () => {
 
   // Permission Checks per Item
   const canManageItem = (item: InventoryItem) => {
-    if (isSuperAdmin) return true
+    if (isSuperAdmin || canManageOwnership) return true
     if (item.ownership_type === 'PERSONAL_OWNED') {
       return Boolean(user?.id && item.owner_member_id === user.id)
     }
@@ -1380,6 +1394,7 @@ export const InventoryPage: React.FC = () => {
         currentUser={user}
         isLeaderOrAdmin={isLeaderOrAdmin}
         isSuperAdmin={isSuperAdmin}
+        canManageOwnership={canManageOwnership}
         onSubmit={async (data) => {
           if (editingItem) {
             await updateMutation.mutateAsync({ id: editingItem.id, input: data })
@@ -1571,6 +1586,7 @@ interface ItemFormModalProps {
   currentUser: { id: string; email?: string } | null
   isLeaderOrAdmin: boolean
   isSuperAdmin: boolean
+  canManageOwnership: boolean
   onSubmit: (data: Partial<CreateInventoryItemInput>) => Promise<void>
   isSubmitting: boolean
 }
@@ -1583,9 +1599,15 @@ const ItemFormModal: React.FC<ItemFormModalProps> = ({
   currentUser,
   isLeaderOrAdmin,
   isSuperAdmin,
+  canManageOwnership,
   onSubmit,
   isSubmitting,
 }) => {
+  const canSelectAnyOwner = Boolean(isLeaderOrAdmin || isSuperAdmin || canManageOwnership)
+  const canSelectClassification = Boolean(
+    isLeaderOrAdmin || isSuperAdmin || (canManageOwnership && Boolean(initialData))
+  )
+
   const [trackingModel, setTrackingModel] = useState<InventoryTrackingModel>('tracked')
   const [ownershipType, setOwnershipType] = useState<InventoryOwnershipType>('PERSONAL_OWNED')
   const [name, setName] = useState('')
@@ -1599,6 +1621,9 @@ const ItemFormModal: React.FC<ItemFormModalProps> = ({
   // Specific to PERSONAL_OWNED
   const [ownerMemberId, setOwnerMemberId] = useState('')
   const [ownerName, setOwnerName] = useState('')
+  const [ownerSearchQuery, setOwnerSearchQuery] = useState('')
+  const [ownerDropdownOpen, setOwnerDropdownOpen] = useState(false)
+  const [ownershipChangeReason, setOwnershipChangeReason] = useState('')
   const [postKknPlan, setPostKknPlan] = useState('take_home')
 
   // Specific to BORROWED_EXTERNAL
@@ -1620,20 +1645,38 @@ const ItemFormModal: React.FC<ItemFormModalProps> = ({
   const cameraInputRef = React.useRef<HTMLInputElement | null>(null)
   const galleryInputRef = React.useRef<HTMLInputElement | null>(null)
 
+  // Official active KKN members from kkn_team_directory only, sorted alphabetically
+  const activeDirectoryMembers = useMemo(() => {
+    return [...directoryMembers]
+      .filter((m) => m.is_active !== false)
+      .sort((a, b) => a.full_name.localeCompare(b.full_name, 'id'))
+  }, [directoryMembers])
+
+  const filteredOwnerMembers = useMemo(() => {
+    const q = ownerSearchQuery.trim().toLowerCase()
+    if (!q) return activeDirectoryMembers
+    return activeDirectoryMembers.filter((m) =>
+      `${m.full_name} ${m.position_label || ''} ${m.role || ''}`.toLowerCase().includes(q)
+    )
+  }, [activeDirectoryMembers, ownerSearchQuery])
+
   // Current logged in member's name from directory
   const currentMember = useMemo(() => {
     if (!currentUser?.id) return null
     return (
-      directoryMembers.find(
+      activeDirectoryMembers.find(
         (m) => m.linked_user_id === currentUser.id || m.id === currentUser.id
       ) || null
     )
-  }, [currentUser?.id, directoryMembers])
+  }, [currentUser?.id, activeDirectoryMembers])
 
   React.useEffect(() => {
     setStagedPhotoFile(null)
     setPhotoPreview(null)
     setPhotoError(null)
+    setOwnerSearchQuery('')
+    setOwnerDropdownOpen(false)
+    setOwnershipChangeReason('')
 
     if (initialData) {
       setTrackingModel(initialData.tracking_model || 'tracked')
@@ -1657,10 +1700,11 @@ const ItemFormModal: React.FC<ItemFormModalProps> = ({
       setNotes(initialData.notes || '')
     } else {
       setTrackingModel('tracked')
-      // If ordinary member, ownership is locked to PERSONAL_OWNED
+      // Default to PERSONAL_OWNED with logged-in member for ordinary members & ownership managers;
+      // Leaders/Admins default to GROUP_OWNED
       if (!isLeaderOrAdmin && !isSuperAdmin) {
         setOwnershipType('PERSONAL_OWNED')
-        setOwnerMemberId(currentUser?.id || '')
+        setOwnerMemberId(currentMember?.linked_user_id || currentMember?.id || currentUser?.id || '')
         setOwnerName(currentMember?.full_name || 'Anggota Tim')
       } else {
         setOwnershipType('GROUP_OWNED')
@@ -1737,20 +1781,26 @@ const ItemFormModal: React.FC<ItemFormModalProps> = ({
     let determinedOwner = ownerName.trim()
     let determinedOwnerMemberId = ownerMemberId
 
-    // Ordinary member rule: ALWAYS PERSONAL_OWNED bound to auth.uid()
-    if (!isLeaderOrAdmin && !isSuperAdmin) {
+    // Ordinary member without special ownership permission: ALWAYS PERSONAL_OWNED bound to auth.uid()
+    if (!canSelectAnyOwner) {
       finalOwnershipType = 'PERSONAL_OWNED'
       determinedOwnerMemberId = currentUser?.id || ''
       determinedOwner = currentMember?.full_name || 'Anggota Tim'
     } else {
+      if (!canSelectClassification && !initialData) {
+        finalOwnershipType = 'PERSONAL_OWNED'
+      }
       if (finalOwnershipType === 'PERSONAL_OWNED') {
         if (determinedOwnerMemberId) {
-          const found = directoryMembers.find(
+          const found = activeDirectoryMembers.find(
             (m) => m.linked_user_id === determinedOwnerMemberId || m.id === determinedOwnerMemberId
           )
-          if (found) determinedOwner = found.full_name
+          if (found) {
+            determinedOwner = found.full_name
+            determinedOwnerMemberId = found.linked_user_id || found.id
+          }
         } else {
-          determinedOwnerMemberId = currentUser?.id || ''
+          determinedOwnerMemberId = currentMember?.linked_user_id || currentMember?.id || currentUser?.id || ''
           determinedOwner = currentMember?.full_name || 'Anggota Tim'
         }
       } else if (finalOwnershipType === 'GROUP_OWNED') {
@@ -1774,6 +1824,7 @@ const ItemFormModal: React.FC<ItemFormModalProps> = ({
       ownership_type: finalOwnershipType,
       owner_name: determinedOwner || undefined,
       owner_member_id: finalOwnershipType === 'PERSONAL_OWNED' && determinedOwnerMemberId ? determinedOwnerMemberId : undefined,
+      ownership_change_reason: ownershipChangeReason.trim() || undefined,
       is_owner_confirmed: finalOwnershipType === 'PERSONAL_OWNED',
       post_kkn_plan: finalOwnershipType === 'PERSONAL_OWNED' ? postKknPlan : undefined,
       lender_name: (finalOwnershipType === 'BORROWED_EXTERNAL' || finalOwnershipType === 'DONATED') ? lenderName.trim() : undefined,
@@ -1844,16 +1895,18 @@ const ItemFormModal: React.FC<ItemFormModalProps> = ({
         <div>
           <label className="font-semibold text-charcoal block mb-1">Klasifikasi Kepemilikan Barang *</label>
           
-          {(!isLeaderOrAdmin && !isSuperAdmin) ? (
+          {!canSelectClassification ? (
             <div className="rounded-lg border border-blue-200 bg-blue-50/70 p-3 space-y-1.5">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-semibold text-blue-900 text-xs">Milik Pribadi Anggota</span>
                 <span className="text-[10px] bg-blue-100 text-blue-800 px-2 py-0.5 rounded font-medium">
-                  Terisi Otomatis
+                  {canManageOwnership ? 'Akses Pengelolaan Pemilik Aktif' : 'Terisi Otomatis'}
                 </span>
               </div>
               <p className="text-[11px] text-blue-700 leading-relaxed">
-                Sebagai anggota, barang yang Anda input otomatis tercatat sebagai milik pribadi Anda sendiri. Aset kelompok, pinjaman posko, atau hibah didaftarkan oleh Ketua, Sekretaris, atau Admin.
+                {canManageOwnership
+                  ? 'Anda memiliki hak akses khusus untuk mendaftarkan barang pribadi atas nama seluruh anggota resmi KKN dan mengoreksi pemilik barang.'
+                  : 'Sebagai anggota, barang yang Anda input otomatis tercatat sebagai milik pribadi Anda sendiri. Aset kelompok, pinjaman posko, atau hibah didaftarkan oleh Ketua, Sekretaris, atau Admin.'}
               </p>
             </div>
           ) : (
@@ -1884,32 +1937,83 @@ const ItemFormModal: React.FC<ItemFormModalProps> = ({
           <div className="rounded-lg border border-blue-200 bg-blue-50/50 p-3 space-y-3">
             <h4 className="font-semibold text-blue-900">Data Kepemilikan Pribadi</h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="font-medium text-charcoal block mb-1">Pemilik Barang *</label>
-                {(!isLeaderOrAdmin && !isSuperAdmin) ? (
+              <div className="relative">
+                <label className="font-medium text-charcoal block mb-1">Pemilik Resmi *</label>
+                {!canSelectAnyOwner ? (
                   <Input
                     value={ownerName || currentMember?.full_name || 'Anggota Tim'}
                     disabled
                     className="bg-warm-100/70 text-charcoal font-semibold"
                   />
                 ) : (
-                  <select
-                    value={ownerMemberId}
-                    onChange={(e) => {
-                      const id = e.target.value
-                      setOwnerMemberId(id)
-                      const found = directoryMembers.find((m) => m.linked_user_id === id || m.id === id)
-                      if (found) setOwnerName(found.full_name)
-                    }}
-                    className="w-full p-2 text-xs rounded border border-warm-300 bg-white"
-                  >
-                    <option value="">Pilih Anggota Tim...</option>
-                    {directoryMembers.map((m) => (
-                      <option key={m.id} value={m.linked_user_id || m.id}>
-                        {m.full_name} ({m.position_label || m.role || 'Anggota'})
-                      </option>
-                    ))}
-                  </select>
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setOwnerDropdownOpen((prev) => !prev)}
+                      className="flex w-full items-center justify-between rounded border border-warm-300 bg-white px-2.5 py-2 text-left text-xs text-charcoal hover:border-sage-500 focus:outline-none focus:ring-1 focus:ring-sage-500"
+                    >
+                      <span className="truncate font-medium">
+                        {ownerName || 'Pilih Pemilik Resmi (Anggota KKN)...'}
+                      </span>
+                      <ChevronDown className="h-3.5 w-3.5 text-charcoal-muted shrink-0 ml-2" />
+                    </button>
+
+                    {ownerDropdownOpen && (
+                      <div className="rounded-lg border border-warm-300 bg-white shadow-md p-2 space-y-1.5">
+                        <div className="relative">
+                          <Search className="h-3.5 w-3.5 text-charcoal-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
+                          <Input
+                            type="text"
+                            value={ownerSearchQuery}
+                            onChange={(e) => setOwnerSearchQuery(e.target.value)}
+                            placeholder="Cari nama anggota KKN..."
+                            className="pl-8 h-8 text-xs"
+                            autoFocus
+                          />
+                        </div>
+                        <div className="max-h-44 overflow-y-auto divide-y divide-warm-100">
+                          {filteredOwnerMembers.length === 0 ? (
+                            <p className="py-3 text-center text-[11px] text-charcoal-muted">
+                              Anggota KKN tidak ditemukan.
+                            </p>
+                          ) : (
+                            filteredOwnerMembers.map((m) => {
+                              const candidateId = m.linked_user_id || m.id
+                              const isSelected =
+                                ownerMemberId === candidateId ||
+                                (Boolean(m.linked_user_id) && ownerMemberId === m.linked_user_id) ||
+                                ownerMemberId === m.id
+                              return (
+                                <button
+                                  key={m.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setOwnerMemberId(candidateId)
+                                    setOwnerName(m.full_name)
+                                    setOwnerDropdownOpen(false)
+                                    setOwnerSearchQuery('')
+                                  }}
+                                  className={`flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left text-xs rounded transition-colors ${
+                                    isSelected
+                                      ? 'bg-sage-50 text-sage-900 font-semibold'
+                                      : 'hover:bg-warm-50 text-charcoal'
+                                  }`}
+                                >
+                                  <span className="truncate">{m.full_name}</span>
+                                  <span className="text-[10px] text-charcoal-muted shrink-0">
+                                    {m.position_label || m.role || 'Anggota'}
+                                  </span>
+                                </button>
+                              )
+                            })
+                          )}
+                        </div>
+                      </div>
+                    )}
+                    <p className="text-[10px] text-charcoal-muted">
+                      Sumber: direktori resmi anggota aktif KKN ({activeDirectoryMembers.length} anggota).
+                    </p>
+                  </div>
                 )}
               </div>
 
@@ -1926,6 +2030,23 @@ const ItemFormModal: React.FC<ItemFormModalProps> = ({
                 </select>
               </div>
             </div>
+
+            {initialData &&
+              canSelectAnyOwner &&
+              (ownerMemberId !== (initialData.owner_member_id || '') ||
+                ownershipType !== initialData.ownership_type) && (
+                <div className="pt-2 border-t border-blue-200/80">
+                  <label className="font-medium text-charcoal block mb-1">
+                    Alasan Perubahan Pemilik <span className="text-charcoal-muted font-normal">(opsional untuk audit)</span>
+                  </label>
+                  <Input
+                    value={ownershipChangeReason}
+                    onChange={(e) => setOwnershipChangeReason(e.target.value)}
+                    placeholder="Contoh: Koreksi pencatatan pemilik asli barang"
+                    className="h-8 text-xs bg-white"
+                  />
+                </div>
+              )}
           </div>
         )}
 
