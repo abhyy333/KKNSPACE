@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { AlertTriangle, AlertCircle, Trash2, Shield, RefreshCw, CheckCircle2 } from 'lucide-react'
 import { adminApi, type AdminUserDto, EdgeFunctionError } from '@/services/adminApi'
+import { useAuth } from '@/hooks/useAuth'
 
 interface DeleteUserDialogProps {
   user: AdminUserDto | null
@@ -60,6 +61,7 @@ const DeleteUserForm: React.FC<{
     directory_preserved: boolean
   }) => void
 }> = ({ user, open, onClose, onSuccess }) => {
+  const { user: currentUser } = useAuth()
   const [typedEmail, setTypedEmail] = useState('')
   const [reason, setReason] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -67,11 +69,11 @@ const DeleteUserForm: React.FC<{
 
   const targetEmail = (user.email || '').toLowerCase().trim()
   const isMatch = typedEmail.toLowerCase().trim() === targetEmail
-  const isSelf = false // Guarded at parent level, but validated here too
+  const isSelf = Boolean(currentUser?.id && currentUser.id === user.id)
 
   const handleDelete = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!isMatch || isSubmitting) return
+    if (!isMatch || isSubmitting || isSelf) return
 
     setIsSubmitting(true)
     setErrorMessage(null)
@@ -89,14 +91,31 @@ const DeleteUserForm: React.FC<{
         directory_preserved: res.directory_preserved,
       })
       onClose()
-    } catch (err: any) {
-      let msg = err?.message || 'Terjadi kesalahan saat menghapus akun pengguna.'
-      if (err instanceof EdgeFunctionError && err.code === 'EMAIL_CONFIRMATION_MISMATCH') {
-        msg = 'Konfirmasi email tidak sesuai dengan email akun target.'
-      } else if (err instanceof EdgeFunctionError && err.code === 'CANNOT_DELETE_SELF') {
-        msg = 'Anda tidak dapat menghapus akun Anda sendiri.'
-      } else if (err instanceof EdgeFunctionError && err.code === 'LAST_SUPER_ADMIN_PROTECTED') {
-        msg = 'Akun tidak dapat dihapus karena merupakan Super Admin terakhir pada sistem.'
+    } catch (err: unknown) {
+      let msg = 'Terjadi kesalahan saat menghapus akun pengguna. Tidak ada data yang diubah.'
+      if (err instanceof EdgeFunctionError) {
+        if (err.code === 'EMAIL_CONFIRMATION_MISMATCH') {
+          msg = 'Konfirmasi email tidak sesuai dengan email akun target.'
+        } else if (err.code === 'CANNOT_DELETE_SELF') {
+          msg = 'Anda tidak dapat menghapus akun login Anda sendiri.'
+        } else if (err.code === 'LAST_SUPER_ADMIN_PROTECTED') {
+          msg = 'Akun tidak dapat dihapus karena merupakan Super Admin terakhir pada sistem.'
+        } else if (err.code === 'AUTH_DELETE_BLOCKED_BY_REFERENCES') {
+          msg =
+            'Akun belum dapat dihapus karena masih memiliki relasi data operasional yang terkunci oleh constraint database. Data historis tetap aman dan detail teknis telah dicatat di log server.'
+        } else if (err.code === 'AUTH_ADMIN_DELETE_FAILED') {
+          msg =
+            'Penghapusan akun pada layanan autentikasi gagal diproses. Data historis tetap aman; silakan coba lagi atau periksa log audit server.'
+        } else if (/database error deleting user/i.test(err.message)) {
+          msg =
+            'Akun belum dapat dihapus karena masih terdapat relasi database yang memblokir penghapusan. Data historis tetap aman dan detail teknis tercatat di log server.'
+        } else if (err.message) {
+          msg = err.message
+        }
+      } else if (err instanceof Error && err.message) {
+        msg = /database error deleting user/i.test(err.message)
+          ? 'Akun belum dapat dihapus karena masih terdapat relasi database yang memblokir penghapusan.'
+          : err.message
       }
       setErrorMessage(msg)
     } finally {
@@ -117,49 +136,51 @@ const DeleteUserForm: React.FC<{
     >
       <form onSubmit={handleDelete} className="space-y-4 pt-1">
         {/* User Card Information */}
-        <div className="rounded-lg border border-warm-300 bg-warm-50 p-3.5 space-y-2 text-xs">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="font-semibold text-charcoal text-sm">{user.full_name}</span>
-                {user.is_linked_to_directory ? (
-                  <Badge variant="outline" className="border-emerald-300 bg-emerald-50 text-emerald-800 text-[10px] gap-1">
-                    <CheckCircle2 className="h-2.5 w-2.5 text-emerald-600" />
-                    Tertaut: {user.directory_member_name}
-                  </Badge>
-                ) : (
-                  <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800 text-[10px] gap-1">
-                    <AlertCircle className="h-2.5 w-2.5 text-amber-600" />
-                    Belum terhubung ke anggota direktori
-                  </Badge>
-                )}
-              </div>
-              <p className="font-mono text-xs text-charcoal-muted mt-0.5">{user.email}</p>
+        <div className="rounded-lg border border-warm-300 bg-warm-50 p-3.5 space-y-2.5 text-xs">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="font-semibold text-charcoal text-sm truncate">{user.full_name}</p>
+              <p className="font-mono text-xs text-charcoal-muted mt-0.5 break-all">{user.email}</p>
             </div>
-            <div className="flex items-center gap-1.5 flex-wrap justify-end">
+            <div className="flex items-center gap-1.5 flex-wrap sm:justify-end">
               {user.is_super_admin && (
                 <Badge variant="outline" className="border-charcoal bg-charcoal text-white text-[10px] gap-1">
                   <Shield className="h-2.5 w-2.5" />
                   Super Admin
                 </Badge>
               )}
-              {user.membership_role && (
-                <Badge variant="secondary" className="text-[10px]">
-                  {ROLE_DISPLAY[user.membership_role] || user.membership_role}
-                </Badge>
-              )}
+              <Badge variant="secondary" className="text-[10px]">
+                {user.membership_role ? ROLE_DISPLAY[user.membership_role] || user.membership_role : 'Tanpa Role'}
+              </Badge>
+              <Badge variant={user.is_active ? 'success' : 'destructive'} className="text-[10px]">
+                Akun {user.is_active ? 'Aktif' : 'Nonaktif'}
+              </Badge>
               {memBadge && (
                 <Badge variant={memBadge.variant} className="text-[10px]">
-                  {memBadge.label}
+                  Keanggotaan: {memBadge.label}
                 </Badge>
               )}
             </div>
           </div>
-          {user.membership_division && (
-            <p className="text-[11px] text-charcoal-muted">
-              Divisi: <span className="font-medium text-charcoal">Div. {user.membership_division}</span>
-            </p>
-          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-warm-200/80">
+            {user.is_linked_to_directory ? (
+              <Badge variant="outline" className="border-emerald-300 bg-emerald-50 text-emerald-800 text-[10px] gap-1">
+                <CheckCircle2 className="h-2.5 w-2.5 text-emerald-600" />
+                Tertaut ke direktori: {user.directory_member_name}
+              </Badge>
+            ) : (
+              <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800 text-[10px] gap-1">
+                <AlertCircle className="h-2.5 w-2.5 text-amber-600" />
+                Belum terhubung ke anggota direktori
+              </Badge>
+            )}
+            {user.membership_division && (
+              <span className="text-[11px] text-charcoal-muted">
+                Divisi: <strong className="font-medium text-charcoal">Div. {user.membership_division}</strong>
+              </span>
+            )}
+          </div>
         </div>
 
         {/* Business Preservation Notice */}

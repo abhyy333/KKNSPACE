@@ -5,7 +5,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ConfirmDialog } from '@/components/ui/dialog'
+import { ConfirmDialog, Modal } from '@/components/ui/dialog'
+import { ActionDropdownMenu, type ActionDropdownItem } from '@/components/ui/action-dropdown'
 import { useToast } from '@/components/ui/toast'
 import { InviteUserDialog } from '@/components/admin/InviteUserDialog'
 import { ChangeRoleDialog } from '@/components/admin/ChangeRoleDialog'
@@ -29,6 +30,7 @@ import {
   Trash2,
   ChevronLeft,
   ChevronRight,
+  Eye,
 } from 'lucide-react'
 
 const ROLE_DISPLAY: Record<string, string> = {
@@ -61,6 +63,7 @@ export const AdminUsersPage: React.FC = () => {
 
   // Dialog states
   const [inviteOpen, setInviteOpen] = useState(false)
+  const [detailTarget, setDetailTarget] = useState<AdminUserDto | null>(null)
   const [roleEditTarget, setRoleEditTarget] = useState<AdminUserDto | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<AdminUserDto | null>(null)
   const [confirmAction, setConfirmAction] = useState<{
@@ -123,6 +126,74 @@ export const AdminUsersPage: React.FC = () => {
       month: 'short',
       year: 'numeric',
     })
+  }
+
+  const buildAuthUserMenuItems = (u: AdminUserDto): ActionDropdownItem[] => {
+    const isSelf = u.id === currentUser?.id
+    const isLastSuperAdmin = Boolean(u.is_super_admin && summary?.activeAccounts === 1)
+    const cannotDisableOrDelete = isSelf || isLastSuperAdmin
+    const disabledReason = isSelf
+      ? 'Tidak dapat dilakukan pada akun Anda sendiri'
+      : isLastSuperAdmin
+      ? 'Super Admin terakhir dilindungi'
+      : undefined
+
+    return [
+      {
+        id: 'detail',
+        label: 'Lihat Detail',
+        icon: <Eye className="h-3.5 w-3.5 text-charcoal-muted" />,
+        onClick: () => setDetailTarget(u),
+      },
+      {
+        id: 'role',
+        label: 'Ubah Role',
+        icon: <Edit3 className="h-3.5 w-3.5 text-charcoal-muted" />,
+        hidden: !u.membership_role,
+        onClick: () => setRoleEditTarget(u),
+      },
+      u.is_active
+        ? {
+            id: 'suspend',
+            label: 'Nonaktifkan Akun',
+            icon: <Ban className="h-3.5 w-3.5 text-amber-700" />,
+            disabled: cannotDisableOrDelete,
+            disabledReason,
+            onClick: () =>
+              setConfirmAction({
+                user: u,
+                action: 'suspend',
+                title: 'Nonaktifkan Akun Pengguna?',
+                description: `Akun ${u.full_name} (${u.email}) akan dinonaktifkan dan keanggotaannya ditangguhkan. Histori aktivitas dan audit tetap terjaga.`,
+                confirmLabel: 'Ya, Nonaktifkan',
+                variant: 'destructive',
+              }),
+          }
+        : {
+            id: 'reactivate',
+            label: 'Aktifkan Akun',
+            icon: <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />,
+            onClick: () =>
+              setConfirmAction({
+                user: u,
+                action: 'reactivate',
+                title: 'Aktifkan Kembali Akun?',
+                description: `Akun ${u.full_name} (${u.email}) akan diaktifkan kembali sehingga dapat masuk ke KKN SPACE.`,
+                confirmLabel: 'Ya, Aktifkan',
+                variant: 'default',
+              }),
+          },
+      {
+        id: 'delete',
+        label: 'Hapus Akun',
+        icon: <Trash2 className="h-3.5 w-3.5" />,
+        destructive: true,
+        dividerBefore: true,
+        disabled: cannotDisableOrDelete,
+        disabledReason,
+        onClick: () => setDeleteTarget(u),
+      },
+    ]
   }
 
   const users = data?.users ?? []
@@ -384,7 +455,8 @@ export const AdminUsersPage: React.FC = () => {
             </CardContent>
           ) : (
             <>
-              <div className="overflow-x-auto">
+              {/* Desktop Table */}
+              <div className="hidden lg:block overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-warm-300 bg-warm-50 text-[11px] font-semibold uppercase tracking-wider text-charcoal-muted">
@@ -487,73 +559,11 @@ export const AdminUsersPage: React.FC = () => {
                             {formatDate(u.created_at)}
                           </td>
                           <td className="px-4 py-3 text-right whitespace-nowrap">
-                            <div className="flex items-center justify-end gap-1.5">
-                              {u.membership_role && (
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => setRoleEditTarget(u)}
-                                  className="h-7 px-2 text-[11px] gap-1"
-                                  title="Ubah Role KKN"
-                                >
-                                  <Edit3 className="h-3 w-3" />
-                                  <span>Role</span>
-                                </Button>
-                              )}
-
-                              {u.is_active ? (
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  disabled={isSelf || (u.is_super_admin && summary?.activeAccounts === 1)}
-                                  onClick={() =>
-                                    setConfirmAction({
-                                      user: u,
-                                      action: 'suspend',
-                                      title: 'Nonaktifkan Akun Pengguna?',
-                                      description: `Akun ${u.full_name} (${u.email}) akan dinonaktifkan dan keanggotaannya ditangguhkan. Histori aktivitas dan audit tetap terjaga.`,
-                                      confirmLabel: 'Ya, Nonaktifkan',
-                                      variant: 'destructive',
-                                    })
-                                  }
-                                  className="h-7 px-2 text-[11px] gap-1 text-red-700 border-red-200 hover:bg-red-50 disabled:opacity-40"
-                                  title={isSelf ? 'Tidak dapat menonaktifkan akun sendiri' : 'Nonaktifkan Akun'}
-                                >
-                                  <Ban className="h-3 w-3" />
-                                  <span>Nonaktifkan</span>
-                                </Button>
-                              ) : (
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() =>
-                                    setConfirmAction({
-                                      user: u,
-                                      action: 'reactivate',
-                                      title: 'Aktifkan Kembali Akun?',
-                                      description: `Akun ${u.full_name} (${u.email}) akan diaktifkan kembali sehingga dapat masuk ke KKN SPACE.`,
-                                      confirmLabel: 'Ya, Aktifkan',
-                                      variant: 'default',
-                                    })
-                                  }
-                                  className="h-7 px-2 text-[11px] gap-1 text-emerald-700 border-emerald-200 hover:bg-emerald-50"
-                                >
-                                  <CheckCircle2 className="h-3 w-3" />
-                                  <span>Aktifkan</span>
-                                </Button>
-                              )}
-
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={isSelf || (u.is_super_admin && summary?.activeAccounts === 1)}
-                                onClick={() => setDeleteTarget(u)}
-                                className="h-7 px-2 text-[11px] gap-1 text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700 disabled:opacity-40"
-                                title={isSelf ? 'Tidak dapat menghapus akun sendiri' : 'Hapus Akun Permanen dari Auth'}
-                              >
-                                <Trash2 className="h-3 w-3" />
-                                <span>Hapus</span>
-                              </Button>
+                            <div className="flex items-center justify-end">
+                              <ActionDropdownMenu
+                                ariaLabel={`Aksi untuk ${u.full_name}`}
+                                items={buildAuthUserMenuItems(u)}
+                              />
                             </div>
                           </td>
                         </tr>
@@ -561,6 +571,84 @@ export const AdminUsersPage: React.FC = () => {
                     })}
                   </tbody>
                 </table>
+              </div>
+
+              {/* Mobile / Tablet Responsive Cards */}
+              <div className="lg:hidden divide-y divide-warm-200 bg-white">
+                {users.map((u) => {
+                  const isSelf = u.id === currentUser?.id
+                  const memBadge = u.membership_status ? MEMBERSHIP_STATUS_BADGE[u.membership_status] : null
+
+                  return (
+                    <div key={u.id} className="p-3.5 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-sm font-semibold text-charcoal break-words">
+                              {u.full_name}
+                            </span>
+                            {isSelf && (
+                              <span className="text-[10px] text-sage-700 font-normal">(Anda)</span>
+                            )}
+                          </div>
+                          <p className="font-mono text-[11px] text-charcoal-muted break-all mt-0.5">
+                            {u.email}
+                          </p>
+                        </div>
+                        <ActionDropdownMenu
+                          ariaLabel={`Aksi untuk ${u.full_name}`}
+                          items={buildAuthUserMenuItems(u)}
+                        />
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {u.is_super_admin && (
+                          <Badge variant="outline" className="border-charcoal bg-charcoal text-white text-[10px] gap-1 font-semibold">
+                            <Shield className="h-2.5 w-2.5 text-amber-300" />
+                            Super Admin
+                          </Badge>
+                        )}
+                        {u.membership_role ? (
+                          <Badge variant="secondary" className="text-[10px] font-medium">
+                            {ROLE_DISPLAY[u.membership_role] || u.membership_role}
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline" className="text-[10px] text-charcoal-muted">
+                            Tanpa Peran
+                          </Badge>
+                        )}
+                        {u.membership_division && (
+                          <Badge variant="outline" className="text-[10px] text-charcoal-muted">
+                            Div. {u.membership_division}
+                          </Badge>
+                        )}
+                        <Badge variant={u.is_active ? 'success' : 'destructive'} className="text-[10px]">
+                          {u.is_active ? 'Aktif' : 'Nonaktif'}
+                        </Badge>
+                        {memBadge && (
+                          <Badge variant={memBadge.variant} className="text-[10px]">
+                            {memBadge.label}
+                          </Badge>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-charcoal-muted pt-1 border-t border-warm-100">
+                        {u.is_linked_to_directory && u.directory_member_name ? (
+                          <span className="text-emerald-700 flex items-center gap-1">
+                            <CheckCircle2 className="h-2.5 w-2.5 shrink-0" />
+                            Tertaut: {u.directory_member_name}
+                          </span>
+                        ) : (
+                          <span className="text-amber-700/90 flex items-center gap-1">
+                            <AlertCircle className="h-2.5 w-2.5 shrink-0" />
+                            Belum terhubung ke direktori
+                          </span>
+                        )}
+                        <span>Login: {formatDate(u.last_sign_in_at)}</span>
+                      </div>
+                    </div>
+                  )
+                })}
               </div>
 
               {/* Pagination */}
@@ -604,6 +692,85 @@ export const AdminUsersPage: React.FC = () => {
       <InviteUserDialog open={inviteOpen} onClose={() => setInviteOpen(false)} />
 
       <ChangeRoleDialog user={roleEditTarget} onClose={() => setRoleEditTarget(null)} />
+
+      {detailTarget && (
+        <Modal
+          open={Boolean(detailTarget)}
+          onClose={() => setDetailTarget(null)}
+          title="Detail Akun Pengguna"
+          maxWidthClass="max-w-md"
+        >
+          <div className="space-y-4 pt-1 text-xs">
+            <div className="rounded-lg border border-warm-200 bg-warm-50 p-3.5 space-y-1.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-charcoal truncate">{detailTarget.full_name}</p>
+                  <p className="font-mono text-[11px] text-charcoal-muted break-all">{detailTarget.email}</p>
+                </div>
+                <Badge variant={detailTarget.is_active ? 'success' : 'destructive'} className="text-[10px] shrink-0">
+                  {detailTarget.is_active ? 'Aktif' : 'Nonaktif'}
+                </Badge>
+              </div>
+              <p className="font-mono text-[10px] text-charcoal-muted pt-1">
+                UID: {detailTarget.id}
+              </p>
+            </div>
+
+            <dl className="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <dt className="text-[10px] uppercase tracking-wider text-charcoal-muted font-medium">Peran Organisasi</dt>
+                <dd className="mt-0.5 font-medium text-charcoal">
+                  {detailTarget.membership_role
+                    ? ROLE_DISPLAY[detailTarget.membership_role] || detailTarget.membership_role
+                    : 'Belum ditetapkan'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[10px] uppercase tracking-wider text-charcoal-muted font-medium">Divisi</dt>
+                <dd className="mt-0.5 text-charcoal">
+                  {detailTarget.membership_division ? `Div. ${detailTarget.membership_division}` : '—'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[10px] uppercase tracking-wider text-charcoal-muted font-medium">Keanggotaan</dt>
+                <dd className="mt-0.5 text-charcoal">
+                  {detailTarget.membership_status
+                    ? MEMBERSHIP_STATUS_BADGE[detailTarget.membership_status]?.label ?? detailTarget.membership_status
+                    : 'Belum menjadi anggota'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[10px] uppercase tracking-wider text-charcoal-muted font-medium">Hak Akses Sistem</dt>
+                <dd className="mt-0.5 text-charcoal">
+                  {detailTarget.is_super_admin ? 'Super Admin' : 'Pengguna Workspace'}
+                </dd>
+              </div>
+              <div className="col-span-2">
+                <dt className="text-[10px] uppercase tracking-wider text-charcoal-muted font-medium">Tautan Direktori Tim</dt>
+                <dd className="mt-0.5 text-charcoal">
+                  {detailTarget.is_linked_to_directory && detailTarget.directory_member_name
+                    ? `Tertaut ke ${detailTarget.directory_member_name}`
+                    : 'Belum terhubung ke anggota direktori'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[10px] uppercase tracking-wider text-charcoal-muted font-medium">Terakhir Login</dt>
+                <dd className="mt-0.5 text-charcoal">{formatDate(detailTarget.last_sign_in_at)}</dd>
+              </div>
+              <div>
+                <dt className="text-[10px] uppercase tracking-wider text-charcoal-muted font-medium">Dibuat</dt>
+                <dd className="mt-0.5 text-charcoal">{formatDate(detailTarget.created_at)}</dd>
+              </div>
+            </dl>
+
+            <div className="flex justify-end pt-2 border-t border-warm-200">
+              <Button variant="outline" size="sm" onClick={() => setDetailTarget(null)} className="text-xs">
+                Tutup
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       <DeleteUserDialog
         user={deleteTarget}

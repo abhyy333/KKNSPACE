@@ -20,6 +20,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { ConfirmDialog, Modal } from '@/components/ui/dialog'
+import { ActionDropdownMenu, type ActionDropdownItem } from '@/components/ui/action-dropdown'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useToast } from '@/components/ui/toast'
@@ -426,103 +427,90 @@ export const DirectoryAccountRoster: React.FC<DirectoryAccountRosterProps> = ({
 
   const renderSlotActions = (item: DirectoryRosterItemDto) => {
     const isBusy = processingId === item.id || savingEmailId === item.id
-    const hasActivePendingInvite =
+    const hasActivePendingInvite = Boolean(
       item.latest_invitation && item.latest_invitation.effective_status === 'pending'
+    )
+    const hasEmailInput = Boolean(item.resolved_email || (draftEmails[item.id] ?? '').trim())
+
+    const menuItems: ActionDropdownItem[] = [
+      {
+        id: 'invite',
+        label: 'Kirim Undangan Aktivasi',
+        icon: <Send className="h-3.5 w-3.5 text-sage-700" />,
+        hidden: item.auth_linked || hasActivePendingInvite,
+        disabled: isBusy || !hasEmailInput,
+        disabledReason: !hasEmailInput ? 'Isi alamat email anggota terlebih dahulu' : undefined,
+        onClick: () => void handleRequestInvite(item),
+      },
+      {
+        id: 'resend',
+        label: 'Kirim Ulang Undangan',
+        icon: <RefreshCw className="h-3.5 w-3.5 text-charcoal-muted" />,
+        hidden: item.auth_linked || !hasActivePendingInvite || !item.latest_invitation,
+        disabled: isBusy,
+        onClick: () => void handleResendInvitation(item),
+      },
+      {
+        id: 'history',
+        label: `Riwayat Undangan (${item.invitation_history.length})`,
+        icon: <History className="h-3.5 w-3.5 text-charcoal-muted" />,
+        onClick: () => setHistoryTarget(item),
+      },
+      {
+        id: 'revoke',
+        label: 'Batalkan Undangan',
+        icon: <XCircle className="h-3.5 w-3.5" />,
+        hidden: item.auth_linked || !hasActivePendingInvite || !item.latest_invitation,
+        disabled: isBusy,
+        destructive: true,
+        dividerBefore: true,
+        onClick: () => {
+          if (!item.latest_invitation) return
+          setRevokeConfirm({
+            item,
+            invitationId: item.latest_invitation.id,
+            email: item.latest_invitation.email,
+          })
+        },
+      },
+      {
+        id: 'delete',
+        label: 'Hapus Akun Login',
+        icon: <Trash2 className="h-3.5 w-3.5" />,
+        hidden: !item.auth_linked || !item.linked_user_id,
+        disabled: isBusy || item.is_super_admin,
+        disabledReason: item.is_super_admin ? 'Akun Super Admin dilindungi' : undefined,
+        destructive: true,
+        dividerBefore: true,
+        onClick: () => {
+          if (!item.linked_user_id) return
+          setDeleteTarget({
+            id: item.linked_user_id,
+            email: item.resolved_email || item.account_email || '',
+            full_name: item.full_name,
+            is_super_admin: item.is_super_admin,
+            is_active: item.account_status === 'active',
+            membership_role: item.role,
+            membership_division: item.division,
+            membership_status: item.membership_status,
+            invitation_status: null,
+            created_at: item.created_at,
+            last_sign_in_at: item.last_sign_in_at,
+            directory_member_id: item.id,
+            directory_member_name: item.full_name,
+            is_linked_to_directory: true,
+          })
+        },
+      },
+    ]
 
     return (
-      <div className="flex flex-wrap items-center justify-end gap-1">
-        {!item.auth_linked && hasActivePendingInvite && item.latest_invitation && (
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={isBusy}
-              onClick={() => void handleResendInvitation(item)}
-              className="h-7 px-2 text-[10px] gap-1"
-              title="Kirim ulang undangan aktivasi"
-            >
-              <RefreshCw className={`h-2.5 w-2.5 ${isBusy ? 'animate-spin' : ''}`} />
-              <span>Kirim Ulang</span>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={isBusy}
-              onClick={() =>
-                setRevokeConfirm({
-                  item,
-                  invitationId: item.latest_invitation!.id,
-                  email: item.latest_invitation!.email,
-                })
-              }
-              className="h-7 px-2 text-[10px] gap-1 text-red-700 border-red-200 hover:bg-red-50"
-              title="Batalkan undangan ini"
-            >
-              <XCircle className="h-2.5 w-2.5" />
-              <span>Batalkan</span>
-            </Button>
-          </>
-        )}
-
-        {!item.auth_linked && !hasActivePendingInvite && (
-          <Button
-            type="button"
-            size="sm"
-            disabled={
-              isBusy ||
-              (!item.resolved_email && !(draftEmails[item.id] ?? '').trim())
-            }
-            onClick={() => void handleRequestInvite(item)}
-            className="h-7 px-2.5 text-[10px] gap-1 bg-charcoal hover:bg-black text-white shrink-0"
-            title="Kirim undangan aktivasi ke email anggota"
-          >
-            <Send className="h-2.5 w-2.5" />
-            <span>Kirim Undangan</span>
-          </Button>
-        )}
-
-        {item.auth_linked && item.linked_user_id && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={isBusy || item.is_super_admin}
-            onClick={() => {
-              setDeleteTarget({
-                id: item.linked_user_id!,
-                email: item.resolved_email || item.account_email || '',
-                full_name: item.full_name,
-                is_super_admin: item.is_super_admin,
-                is_active: item.account_status === 'active',
-                membership_role: item.role,
-                membership_division: item.division,
-                membership_status: item.membership_status,
-                invitation_status: null,
-                created_at: item.created_at,
-                last_sign_in_at: item.last_sign_in_at,
-              })
-            }}
-            className="h-7 px-2 text-[10px] gap-1 text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700 disabled:opacity-40 shrink-0"
-            title={item.is_super_admin ? 'Akun Super Admin dilindungi' : 'Hapus Akun Permanen'}
-          >
-            <Trash2 className="h-2.5 w-2.5" />
-            <span>Hapus</span>
-          </Button>
-        )}
-
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => setHistoryTarget(item)}
-          className="h-7 px-1.5 text-[10px] gap-1 text-charcoal-muted hover:text-charcoal shrink-0"
-          title="Lihat riwayat undangan slot ini"
-        >
-          <History className="h-2.5 w-2.5" />
-          <span>({item.invitation_history.length})</span>
-        </Button>
+      <div className="flex items-center justify-end">
+        <ActionDropdownMenu
+          ariaLabel={`Aksi untuk ${item.full_name}`}
+          items={menuItems}
+          disabled={isBusy}
+        />
       </div>
     )
   }

@@ -190,6 +190,22 @@ Deno.serve(async (req) => {
     const { error: delAuthErr } = await supabaseAdmin.auth.admin.deleteUser(targetUserId)
 
     if (delAuthErr) {
+      const rawMessage = String(delAuthErr.message || 'Unknown error')
+      const rawCode = (delAuthErr as { code?: string }).code ?? null
+      const rawStatus = (delAuthErr as { status?: number }).status ?? null
+      const isConstraintBlock =
+        /database error deleting user|foreign key|violates.*constraint|23503|restrict/i.test(rawMessage) ||
+        rawCode === '23503'
+
+      console.error('[admin-delete-user] Supabase Auth deleteUser failed:', {
+        targetUserId,
+        targetEmail,
+        deprovOpId,
+        rawCode,
+        rawStatus,
+        rawMessage,
+      })
+
       // Rollback snapshot on failure to avoid phantom deleted accounts
       if (snapshotCreated) {
         await supabaseAdmin
@@ -203,7 +219,12 @@ Deno.serve(async (req) => {
           .from('account_deprovisioning_operations')
           .update({
             status: 'failed',
-            error_message: `Supabase Auth deletion failed: ${delAuthErr.message}`,
+            error_message: `Supabase Auth deletion failed (${rawCode ?? rawStatus ?? 'unknown'}): ${rawMessage}`,
+            metadata: {
+              auth_error_code: rawCode,
+              auth_error_status: rawStatus,
+              is_constraint_block: isConstraintBlock,
+            },
             updated_at: new Date().toISOString(),
           })
           .eq('id', deprovOpId)
@@ -216,13 +237,23 @@ Deno.serve(async (req) => {
         recordId: targetUserId,
         metadata: {
           target_email: targetEmail,
-          error_message: delAuthErr.message,
+          error_message: rawMessage,
+          error_code: rawCode,
+          is_constraint_block: isConstraintBlock,
           deprovisioning_operation_id: deprovOpId,
         },
       })
 
+      if (isConstraintBlock) {
+        return errorResponse(
+          'Akun belum dapat dihapus karena masih memiliki relasi data operasional yang diblokir oleh constraint database. Data historis tetap aman dan detail teknis telah dicatat di log server.',
+          409,
+          'AUTH_DELETE_BLOCKED_BY_REFERENCES'
+        )
+      }
+
       return errorResponse(
-        `Penghapusan akun pada Supabase Auth gagal: ${delAuthErr.message}`,
+        'Penghapusan akun pada layanan autentikasi gagal diproses. Tidak ada data yang diubah; silakan coba lagi atau periksa log audit server.',
         500,
         'AUTH_ADMIN_DELETE_FAILED'
       )
