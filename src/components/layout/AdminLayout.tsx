@@ -77,23 +77,21 @@ export const AdminLayout: React.FC = () => {
         />
       )}
 
-      {/* Admin Sidebar — Sticky on desktop, drawer on mobile */}
+      {/* Admin Sidebar — Fixed full-height on desktop, slide-over drawer on mobile */}
       <aside
         className={cn(
-          "bg-white border-r border-warm-300 flex flex-col z-50 transition-all duration-200 ease-in-out shrink-0",
-          // Mobile Drawer
-          "fixed inset-y-0 left-0 w-64 lg:static lg:translate-x-0 lg:z-30",
+          "fixed inset-y-0 left-0 z-50 flex h-screen supports-[height:100dvh]:h-[100dvh] w-64 flex-col border-r border-warm-300 bg-white transition-[transform,width] duration-200 ease-in-out",
+          // Mobile Drawer slide state
           sidebarOpen ? "translate-x-0 shadow-lg lg:shadow-none" : "-translate-x-full",
-          // Desktop Fixed / Sticky
-          "lg:sticky lg:top-0 lg:h-screen lg:max-h-[100dvh]",
-          // Desktop Width: Collapsed vs Expanded
+          // Desktop Fixed positioning & collapsible width
+          "lg:translate-x-0 lg:z-40",
           collapsed ? "lg:w-[72px]" : "lg:w-64"
         )}
       >
         {/* Header */}
         <div
           className={cn(
-            "flex h-16 items-center border-b border-warm-300 px-4",
+            "flex h-16 shrink-0 items-center border-b border-warm-300 px-4",
             collapsed ? "lg:px-2.5 lg:justify-center" : "justify-between"
           )}
         >
@@ -141,7 +139,7 @@ export const AdminLayout: React.FC = () => {
         {/* Super admin user tag */}
         <div
           className={cn(
-            "border-b border-warm-300 bg-warm-100/70 transition-all duration-200",
+            "shrink-0 border-b border-warm-300 bg-warm-100/70 transition-all duration-200",
             collapsed ? "p-2 text-center" : "px-4 py-2.5 space-y-1"
           )}
         >
@@ -176,7 +174,7 @@ export const AdminLayout: React.FC = () => {
         </div>
 
         {/* Nav List with Independent Scroll */}
-        <div className="flex-1 overflow-y-auto px-3 py-4 space-y-4 overscroll-contain">
+        <div className="flex-1 min-h-0 overflow-y-auto px-3 py-4 space-y-4 overscroll-contain">
           {ADMIN_NAV.map((section) => (
             <div key={section.title} className="space-y-1">
               {!collapsed ? (
@@ -219,7 +217,7 @@ export const AdminLayout: React.FC = () => {
         </div>
 
         {/* Footer shortcuts */}
-        <div className="border-t border-warm-300 p-3 bg-warm-50 space-y-1.5">
+        <div className="shrink-0 border-t border-warm-300 p-3 bg-warm-50 space-y-1.5">
           {hasWorkspaceAccess ? (
             <Link
               to="/workspace"
@@ -255,8 +253,13 @@ export const AdminLayout: React.FC = () => {
         </div>
       </aside>
 
-      {/* Main Admin Area */}
-      <div className="flex flex-1 flex-col min-w-0">
+      {/* Main Admin Area (offset by fixed sidebar width on desktop) */}
+      <div
+        className={cn(
+          "flex flex-1 flex-col min-w-0 min-h-screen transition-[padding] duration-200 ease-in-out",
+          collapsed ? "lg:pl-[72px]" : "lg:pl-64"
+        )}
+      >
         <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-warm-300 bg-white/95 px-4 backdrop-blur-xs sm:px-6">
           <div className="flex items-center gap-2.5 sm:gap-3">
             {/* Mobile hamburger */}
