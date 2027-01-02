@@ -239,7 +239,60 @@ export async function saveProgramAssignments(
   programId: string,
   items: Array<{ userId: string; assignmentType: ProgramAssignmentType }>
 ): Promise<void> {
+  // 1. Deduplicate by userId and enforce business rule: max 1 PJ Utama per program
+  const dedupedMap = new Map<string, ProgramAssignmentType>()
+  for (const item of items) {
+    if (!item.userId) continue
+    dedupedMap.set(item.userId, item.assignmentType)
+  }
+
+  const normalizedItems = Array.from(dedupedMap.entries()).map(([userId, assignmentType]) => ({
+    userId,
+    assignmentType,
+  }))
+
+  const pjCount = normalizedItems.filter((i) => i.assignmentType === 'pj').length
+  if (pjCount > 1) {
+    throw new Error(
+      'Setiap program kerja hanya boleh memiliki satu PJ Utama. Ubah anggota lain menjadi Tim Pelaksana terlebih dahulu.'
+    )
+  }
+
+  // 2. Prefer atomic database RPC (single transaction — automatic rollback on failure)
+  const rpcPayload = normalizedItems.map((item) => ({
+    user_id: item.userId,
+    assignment_type: item.assignmentType,
+  }))
+
+  const { error: rpcErr } = await supabase.rpc('save_program_assignments_atomic', {
+    p_program_id: programId,
+    p_assignments: rpcPayload,
+  })
+
+  if (!rpcErr) return
+
+  // If RPC is not yet deployed on remote, fall back safely AFTER upfront validation
+  const isMissingRpc =
+    rpcErr.code === 'PGRST202' ||
+    rpcErr.message.includes('Could not find the function') ||
+    rpcErr.message.includes('does not exist')
+
+  if (!isMissingRpc) {
+    if (rpcErr.message.includes('one_pj_per_program') || rpcErr.code === '23505') {
+      throw new Error(
+        'Setiap program kerja hanya boleh memiliki satu PJ Utama. Jadikan anggota lain sebagai Tim Pelaksana.'
+      )
+    }
+    throw new Error(`Gagal menyimpan daftar penanggung jawab: ${rpcErr.message}`)
+  }
+
   const actorId = await getCurrentUserId()
+
+  // Snapshot existing assignments so we can restore them if insert ever fails
+  const { data: previousRows } = await supabase
+    .from('program_assignments')
+    .select('program_id, user_id, assignment_type, assigned_by')
+    .eq('program_id', programId)
 
   const { error: delErr } = await supabase
     .from('program_assignments')
@@ -250,9 +303,9 @@ export async function saveProgramAssignments(
     throw new Error(`Gagal memperbarui penugasan tim: ${delErr.message}`)
   }
 
-  if (items.length === 0) return
+  if (normalizedItems.length === 0) return
 
-  const rows = items.map((item) => ({
+  const rows = normalizedItems.map((item) => ({
     program_id: programId,
     user_id: item.userId,
     assignment_type: item.assignmentType,
@@ -264,6 +317,15 @@ export async function saveProgramAssignments(
     .insert(rows)
 
   if (insErr) {
+    // Attempt best-effort rollback of previous rows so existing assignments are preserved
+    if (previousRows && previousRows.length > 0) {
+      await supabase.from('program_assignments').insert(previousRows)
+    }
+    if (insErr.message.includes('one_pj_per_program') || insErr.code === '23505') {
+      throw new Error(
+        'Setiap program kerja hanya boleh memiliki satu PJ Utama. Jadikan anggota lain sebagai Tim Pelaksana.'
+      )
+    }
     throw new Error(`Gagal menyimpan daftar penanggung jawab: ${insErr.message}`)
   }
 }

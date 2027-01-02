@@ -119,6 +119,7 @@ export const ProgramsWorkspacePage: React.FC = () => {
   const [assignmentDraft, setAssignmentDraft] = useState<
     Record<string, ProgramAssignmentType>
   >({})
+  const [pjSwitchNotice, setPjSwitchNotice] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
 
   const todayDateKey = useMemo(() => getLocalDateKey('Asia/Makassar'), [])
@@ -410,17 +411,46 @@ export const ProgramsWorkspacePage: React.FC = () => {
       draft[item.userId] = item.type
     }
     setAssignmentDraft(draft)
+    setPjSwitchNotice(null)
     setAssigningProgram(prog)
   }
 
   const toggleMemberAssignment = (userId: string) => {
+    setPjSwitchNotice(null)
     setAssignmentDraft((prev) => {
       const next = { ...prev }
       if (next[userId]) {
         delete next[userId]
       } else {
-        next[userId] = 'pj'
+        const hasExistingPj = Object.values(next).includes('pj')
+        next[userId] = hasExistingPj ? 'member' : 'pj'
       }
+      return next
+    })
+  }
+
+  const setMemberAssignmentRole = (userId: string, nextRole: ProgramAssignmentType) => {
+    setAssignmentDraft((prev) => {
+      const next = { ...prev }
+      if (nextRole === 'pj') {
+        const previousPjEntry = Object.entries(prev).find(
+          ([uid, role]) => uid !== userId && role === 'pj'
+        )
+        if (previousPjEntry) {
+          const [prevPjId] = previousPjEntry
+          next[prevPjId] = 'member'
+          const prevName = memberMap.get(prevPjId)?.full_name || 'PJ sebelumnya'
+          const newName = memberMap.get(userId)?.full_name || 'anggota terpilih'
+          setPjSwitchNotice(
+            `PJ Utama dialihkan dari ${prevName} ke ${newName}. ${prevName} tetap terdaftar sebagai Tim Pelaksana.`
+          )
+        } else {
+          setPjSwitchNotice(null)
+        }
+      } else {
+        setPjSwitchNotice(null)
+      }
+      next[userId] = nextRole
       return next
     })
   }
@@ -1218,102 +1248,158 @@ export const ProgramsWorkspacePage: React.FC = () => {
       {/* Modal Atur PJ / Anggota */}
       <Modal
         open={Boolean(assigningProgram)}
-        onClose={() => setAssigningProgram(null)}
+        onClose={() => {
+          setAssigningProgram(null)
+          setPjSwitchNotice(null)
+        }}
         title="Atur Penanggung Jawab & Tim Proker"
         description={
           assigningProgram
-            ? `Tentukan PJ dan tim pelaksana untuk "${assigningProgram.title}". Anggota dan Bendahara yang ditunjuk dapat memperbarui progres program ini.`
+            ? `Tentukan PJ Utama dan tim pelaksana untuk "${assigningProgram.title}". Anggota dan Bendahara yang ditunjuk dapat memperbarui progres program ini.`
             : ''
         }
         maxWidthClass="max-w-md"
       >
-        <div className="space-y-4">
-          <div className="max-h-64 overflow-y-auto divide-y divide-warm-200 border border-warm-200 rounded-md">
-            {members.length === 0 ? (
-              <p className="p-4 text-xs text-charcoal-muted text-center">
-                Belum ada anggota aktif yang tersedia.
-              </p>
-            ) : (
-              members.map((member) => {
-                const selectedType = assignmentDraft[member.user_id]
-                const isSelected = Boolean(selectedType)
+        {(() => {
+          const pjEntries = Object.entries(assignmentDraft).filter(([, r]) => r === 'pj')
+          const teamEntries = Object.entries(assignmentDraft).filter(([, r]) => r === 'member')
+          const currentPjName = pjEntries[0]
+            ? memberMap.get(pjEntries[0][0])?.full_name || 'Terpilih'
+            : null
+          const hasDuplicatePj = pjEntries.length > 1
 
-                return (
-                  <div
-                    key={member.user_id}
-                    className="flex items-center justify-between gap-2 px-3 py-2.5 text-xs"
-                  >
-                    <label className="flex items-center gap-2.5 cursor-pointer min-w-0">
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={() => toggleMemberAssignment(member.user_id)}
-                        className="rounded border-warm-300 text-sage-600 focus:ring-sage-500"
-                      />
-                      <span className="truncate font-medium text-charcoal">
-                        {member.full_name}
-                      </span>
-                      <Badge variant="outline" className="text-[10px]">
-                        {member.role}
-                      </Badge>
-                    </label>
+          return (
+            <div className="space-y-3.5">
+              {/* Single PJ Utama Rule & Live Summary */}
+              <div className="rounded-lg border border-sage-200 bg-sage-50/70 px-3 py-2.5 text-[11px] text-sage-900 space-y-1">
+                <p className="font-medium">
+                  Aturan penugasan: setiap program kerja hanya memiliki <strong>1 PJ Utama</strong>. Anggota lainnya otomatis menjadi <strong>Tim Pelaksana</strong>.
+                </p>
+                <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] text-charcoal-muted">
+                  <span>
+                    PJ Utama:{' '}
+                    <strong className="text-charcoal">
+                      {currentPjName || 'Belum dipilih'}
+                    </strong>
+                  </span>
+                  <span>·</span>
+                  <span>
+                    Tim Pelaksana:{' '}
+                    <strong className="text-charcoal">{teamEntries.length} orang</strong>
+                  </span>
+                </div>
+              </div>
 
-                    {isSelected && (
-                      <select
-                        value={selectedType}
-                        onChange={(e) =>
-                          setAssignmentDraft((prev) => ({
-                            ...prev,
-                            [member.user_id]: e.target.value as ProgramAssignmentType,
-                          }))
-                        }
-                        className="h-7 rounded border border-warm-300 bg-white px-2 text-[11px]"
-                      >
-                        <option value="pj">PJ Utama</option>
-                        <option value="member">Tim Pelaksana</option>
-                      </select>
-                    )}
-                  </div>
-                )
-              })
-            )}
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2 border-t border-warm-200">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setAssigningProgram(null)}
-            >
-              Batal
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              disabled={assignMutation.isPending}
-              onClick={() => {
-                if (!assigningProgram) return
-                const items = Object.entries(assignmentDraft).map(
-                  ([userId, assignmentType]) => ({
-                    userId,
-                    assignmentType,
-                  })
-                )
-                assignMutation.mutate({
-                  programId: assigningProgram.id,
-                  items,
-                })
-              }}
-              className="gap-1.5"
-            >
-              {assignMutation.isPending && (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              {pjSwitchNotice && (
+                <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+                  {pjSwitchNotice}
+                </div>
               )}
-              <span>Simpan Penugasan</span>
-            </Button>
-          </div>
-        </div>
+
+              {hasDuplicatePj && (
+                <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-700 font-medium">
+                  Hanya satu anggota yang boleh menjadi PJ Utama. Ubah anggota lain menjadi Tim Pelaksana.
+                </div>
+              )}
+
+              <div className="max-h-64 overflow-y-auto divide-y divide-warm-200 border border-warm-200 rounded-md">
+                {members.length === 0 ? (
+                  <p className="p-4 text-xs text-charcoal-muted text-center">
+                    Belum ada anggota aktif yang tersedia.
+                  </p>
+                ) : (
+                  members.map((member) => {
+                    const selectedType = assignmentDraft[member.user_id]
+                    const isSelected = Boolean(selectedType)
+
+                    return (
+                      <div
+                        key={member.user_id}
+                        className={`flex items-center justify-between gap-2 px-3 py-2.5 text-xs ${
+                          selectedType === 'pj' ? 'bg-sage-50/50' : ''
+                        }`}
+                      >
+                        <label className="flex items-center gap-2.5 cursor-pointer min-w-0">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => toggleMemberAssignment(member.user_id)}
+                            className="rounded border-warm-300 text-sage-600 focus:ring-sage-500"
+                          />
+                          <span className="truncate font-medium text-charcoal">
+                            {member.full_name}
+                          </span>
+                          <Badge variant="outline" className="text-[10px]">
+                            {member.role}
+                          </Badge>
+                        </label>
+
+                        {isSelected && (
+                          <select
+                            aria-label={`Peran ${member.full_name}`}
+                            value={selectedType}
+                            onChange={(e) =>
+                              setMemberAssignmentRole(
+                                member.user_id,
+                                e.target.value as ProgramAssignmentType
+                              )
+                            }
+                            className={`h-7 rounded border px-2 text-[11px] ${
+                              selectedType === 'pj'
+                                ? 'border-sage-500 bg-sage-50 font-semibold text-sage-900'
+                                : 'border-warm-300 bg-white text-charcoal'
+                            }`}
+                          >
+                            <option value="pj">PJ Utama</option>
+                            <option value="member">Tim Pelaksana</option>
+                          </select>
+                        )}
+                      </div>
+                    )
+                  })
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-warm-200">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setAssigningProgram(null)
+                    setPjSwitchNotice(null)
+                  }}
+                >
+                  Batal
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={assignMutation.isPending || hasDuplicatePj}
+                  onClick={() => {
+                    if (!assigningProgram || hasDuplicatePj) return
+                    const items = Object.entries(assignmentDraft).map(
+                      ([userId, assignmentType]) => ({
+                        userId,
+                        assignmentType,
+                      })
+                    )
+                    assignMutation.mutate({
+                      programId: assigningProgram.id,
+                      items,
+                    })
+                  }}
+                  className="gap-1.5"
+                >
+                  {assignMutation.isPending && (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  )}
+                  <span>Simpan Penugasan</span>
+                </Button>
+              </div>
+            </div>
+          )
+        })()}
       </Modal>
 
       <ConfirmDialog
