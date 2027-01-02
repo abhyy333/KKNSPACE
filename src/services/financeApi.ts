@@ -479,3 +479,111 @@ export async function updateFinanceTransactionClassification(params: {
     throw new Error(`Gagal memperbarui rincian transaksi: ${error.message}`)
   }
 }
+
+export interface FinanceBatchImportItem {
+  transaction_date: string
+  type: 'income' | 'expense'
+  amount: number
+  category_id: string
+  category_name_snapshot: string
+  description: string
+  recipient_or_vendor: string | null
+  spending_purpose: string | null
+  program_id: string | null
+}
+
+export interface FinanceBatchImportResult {
+  imported_count: number
+  total_income: number
+  total_expense: number
+  transaction_ids: string[]
+}
+
+export async function importFinanceTransactionsBatch(params: {
+  rows: FinanceBatchImportItem[]
+  activeBookId?: string | null
+}): Promise<FinanceBatchImportResult> {
+  if (params.rows.length === 0) {
+    throw new Error('Tidak ada transaksi valid untuk diimpor.')
+  }
+
+  let targetBookId = params.activeBookId ?? null
+  if (!targetBookId) {
+    const { data: activeBookData } = await supabase
+      .from('finance_books')
+      .select('id')
+      .eq('status', 'active')
+      .order('book_number', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    targetBookId = activeBookData?.id || null
+  }
+
+  // Primary path: atomic PostgreSQL RPC (single transaction, fires validation + audit triggers)
+  const { data: rpcData, error: rpcError } = await supabase.rpc(
+    'import_finance_transactions_batch',
+    {
+      p_rows: params.rows,
+      p_book_id: targetBookId,
+    }
+  )
+
+  if (!rpcError && rpcData) {
+    return rpcData as FinanceBatchImportResult
+  }
+
+  // If the RPC is not yet deployed in remote PostgREST schema cache, fall back to a
+  // single multi-row INSERT statement (PostgreSQL executes a single INSERT statement
+  // atomically, firing validation & audit triggers and rolling back all rows on error).
+  const isMissingRpc =
+    rpcError?.code === 'PGRST202' ||
+    rpcError?.message?.toLowerCase().includes('could not find the function') ||
+    rpcError?.message?.toLowerCase().includes('import_finance_transactions_batch')
+
+  if (!isMissingRpc) {
+    throw new Error(`Gagal mengimpor transaksi keuangan: ${rpcError?.message || 'Unknown error'}`)
+  }
+
+  const userId = await getCurrentUserId()
+  const insertPayload = params.rows.map((row) => ({
+    category_id: row.category_id,
+    category_name_snapshot: row.category_name_snapshot,
+    type: row.type,
+    amount: row.amount,
+    description: row.description,
+    spending_purpose: row.spending_purpose,
+    recipient_or_vendor: row.recipient_or_vendor,
+    program_id: row.program_id,
+    book_id: targetBookId,
+    transaction_date: row.transaction_date,
+    recorded_by: userId,
+    is_archived: false,
+  }))
+
+  const { data: inserted, error: insertError } = await supabase
+    .from('finance_transactions')
+    .insert(insertPayload)
+    .select('id, type, amount')
+
+  if (insertError || !inserted) {
+    throw new Error(
+      `Gagal mengimpor transaksi keuangan: ${insertError?.message || 'Unknown error'}`
+    )
+  }
+
+  let totalIncome = 0
+  let totalExpense = 0
+  const ids: string[] = []
+  for (const row of inserted as Array<{ id: string; type: 'income' | 'expense'; amount: number }>) {
+    ids.push(row.id)
+    if (row.type === 'income') totalIncome += Number(row.amount) || 0
+    else totalExpense += Number(row.amount) || 0
+  }
+
+  return {
+    imported_count: ids.length,
+    total_income: totalIncome,
+    total_expense: totalExpense,
+    transaction_ids: ids,
+  }
+}

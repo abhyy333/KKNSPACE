@@ -20,6 +20,7 @@ import {
   BookOpen,
   Sparkles,
   Calendar,
+  Upload,
 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -29,12 +30,16 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ExportMenuButton } from '@/components/common/ExportMenuButton'
 import {
   buildExportFileName,
-  exportToCsv,
   exportToDocx,
   exportToPdf,
   type ExportColumn,
   type ExportFormat,
 } from '@/services/globalExportService'
+import {
+  buildFinancePeriodSlug,
+  exportFinanceToCsv,
+  exportFinanceToExcel,
+} from '@/services/financeSpreadsheet'
 import { useToast } from '@/components/ui/toast'
 import { useAuth } from '@/hooks/useAuth'
 import { supabase } from '@/lib/supabase'
@@ -66,6 +71,7 @@ import { FinanceResetModal } from '@/components/workspace/FinanceResetModal'
 import { FinanceResetApprovalSection } from '@/components/workspace/FinanceResetApprovalSection'
 import { FinanceReclassifyModal } from '@/components/workspace/FinanceReclassifyModal'
 import { FinanceExpenditureAnalytics } from '@/components/workspace/FinanceExpenditureAnalytics'
+import { FinanceImportModal } from '@/components/workspace/FinanceImportModal'
 import type { FinanceCategory, FinanceTransaction, WorkspaceMemberSummary } from '@/types/database'
 
 type TypeFilter = 'all' | 'income' | 'expense'
@@ -101,6 +107,7 @@ export const FinancePage: React.FC = () => {
 
   // Modals
   const [txModalOpen, setTxModalOpen] = useState(false)
+  const [importModalOpen, setImportModalOpen] = useState(false)
   const [catModalOpen, setCatModalOpen] = useState(false)
   const [resetModalOpen, setResetModalOpen] = useState(false)
   const [reversalTarget, setReversalTarget] = useState<FinanceTransaction | null>(null)
@@ -111,6 +118,7 @@ export const FinancePage: React.FC = () => {
   const [monthFilter, setMonthFilter] = useState<string>('all')
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
   const [categoryFilter, setCategoryFilter] = useState<string>('all')
+  const [programFilter, setProgramFilter] = useState<string>('all')
   const [startDateFilter, setStartDateFilter] = useState<string>('')
   const [endDateFilter, setEndDateFilter] = useState<string>('')
   const [searchQuery, setSearchQuery] = useState<string>('')
@@ -218,6 +226,10 @@ export const FinancePage: React.FC = () => {
       if (categoryFilter !== 'all' && categoryFilter !== 'uncategorized' && tx.category_id !== categoryFilter) {
         return false
       }
+      if (programFilter === 'none' && tx.program_id !== null) return false
+      if (programFilter !== 'all' && programFilter !== 'none' && tx.program_id !== programFilter) {
+        return false
+      }
       if (startDateFilter && tx.transaction_date < startDateFilter) return false
       if (endDateFilter && tx.transaction_date > endDateFilter) return false
 
@@ -239,6 +251,7 @@ export const FinancePage: React.FC = () => {
     monthFilter,
     typeFilter,
     categoryFilter,
+    programFilter,
     startDateFilter,
     endDateFilter,
     searchQuery,
@@ -250,6 +263,7 @@ export const FinancePage: React.FC = () => {
     monthFilter !== 'all' ||
     typeFilter !== 'all' ||
     categoryFilter !== 'all' ||
+    programFilter !== 'all' ||
     Boolean(startDateFilter) ||
     Boolean(endDateFilter) ||
     Boolean(searchQuery.trim())
@@ -258,6 +272,7 @@ export const FinancePage: React.FC = () => {
     setMonthFilter('all')
     setTypeFilter('all')
     setCategoryFilter('all')
+    setProgramFilter('all')
     setStartDateFilter('')
     setEndDateFilter('')
     setSearchQuery('')
@@ -284,8 +299,51 @@ export const FinancePage: React.FC = () => {
     return getFinanceTransactionAuditStatus(tx, summary.reversedTargetIds)
   }
 
+  const buildSpreadsheetExportContext = (scope: 'filtered' | 'all') => {
+    const targetRows = scope === 'filtered' ? filteredTransactions : scopedTransactions
+    if (targetRows.length === 0) {
+      throw new Error('Tidak ada transaksi keuangan pada cakupan yang dipilih.')
+    }
+    const periodFileSlug = buildFinancePeriodSlug({
+      monthFilter,
+      startDateFilter,
+      endDateFilter,
+      scope,
+    })
+    const periodLabel =
+      scope === 'all'
+        ? 'Semua Periode'
+        : monthFilter !== 'all'
+          ? formatMonthYearId(monthFilter)
+          : startDateFilter || endDateFilter
+            ? `${startDateFilter || 'Awal'} s.d. ${endDateFilter || 'Akhir'}`
+            : 'Data Terfilter'
+
+    return {
+      transactions: targetRows,
+      categories,
+      workPrograms,
+      membersById,
+      periodLabel,
+      periodFileSlug,
+      scopeLabel: scope === 'filtered' ? 'Data Terfilter' : 'Semua Data Buku Kas',
+      bookName: activeBook ? `Buku Kas Utama KKN (#${activeBook.book_number})` : 'Buku Kas Utama KKN',
+    }
+  }
+
+  const handleExportExcel = async (scope: 'filtered' | 'all') => {
+    const ctx = buildSpreadsheetExportContext(scope)
+    exportFinanceToExcel(ctx)
+  }
+
   const handleExportFinance = async (format: ExportFormat, scope: 'filtered' | 'all') => {
-    const targetRows = scope === 'filtered' ? filteredTransactions : transactions
+    if (format === 'csv') {
+      const ctx = buildSpreadsheetExportContext(scope)
+      exportFinanceToCsv(ctx)
+      return
+    }
+
+    const targetRows = scope === 'filtered' ? filteredTransactions : scopedTransactions
     if (targetRows.length === 0) {
       throw new Error('Tidak ada transaksi keuangan pada cakupan yang dipilih.')
     }
@@ -308,8 +366,8 @@ export const FinancePage: React.FC = () => {
           'Tanpa Kategori',
       },
       {
-        header: format === 'csv' ? 'Nominal (Angka)' : 'Nominal',
-        accessor: (tx) => (format === 'csv' ? tx.amount : formatRupiah(tx.amount)),
+        header: 'Nominal',
+        accessor: (tx) => formatRupiah(tx.amount),
         align: 'right',
       },
       { header: 'Deskripsi', accessor: (tx) => tx.description || '-' },
@@ -343,8 +401,7 @@ export const FinancePage: React.FC = () => {
       ],
     }
 
-    if (format === 'csv') exportToCsv(exportPayload)
-    else if (format === 'pdf') exportToPdf(exportPayload)
+    if (format === 'pdf') exportToPdf(exportPayload)
     else await exportToDocx(exportPayload)
   }
 
@@ -381,10 +438,24 @@ export const FinancePage: React.FC = () => {
 
           <ExportMenuButton
             onExport={handleExportFinance}
+            onExportExcel={handleExportExcel}
             hasActiveFilter={hasActiveFilters}
             filteredCount={filteredTransactions.length}
-            totalCount={transactions.length}
+            totalCount={scopedTransactions.length}
           />
+
+          {canManageFinance && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setImportModalOpen(true)}
+              className="text-xs gap-1.5 border-sage-300 text-sage-800 hover:bg-sage-50"
+            >
+              <Upload className="h-3.5 w-3.5 text-sage-700" />
+              <span>Impor CSV / Excel</span>
+            </Button>
+          )}
 
           {canRequestReset && (
             <Button
@@ -719,8 +790,8 @@ export const FinancePage: React.FC = () => {
               </div>
 
               {/* Filter Bar */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
-                <div className="relative lg:col-span-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="relative sm:col-span-2">
                   <Search className="h-3.5 w-3.5 text-charcoal-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <Input
                     type="search"
@@ -772,7 +843,22 @@ export const FinancePage: React.FC = () => {
                   <option value="uncategorized">Tanpa Kategori</option>
                 </select>
 
-                <div className="flex items-center gap-1.5">
+                <select
+                  aria-label="Filter program kerja"
+                  value={programFilter}
+                  onChange={(e) => setProgramFilter(e.target.value)}
+                  className="flex h-9 w-full rounded-md border border-warm-300 bg-white px-3 py-1.5 text-xs text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-500"
+                >
+                  <option value="all">Semua Program Kerja</option>
+                  <option value="none">Tanpa Program Kerja</option>
+                  {workPrograms.map((wp) => (
+                    <option key={wp.id} value={wp.id}>
+                      {wp.title}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="flex items-center gap-1.5 sm:col-span-2">
                   <Input
                     type="date"
                     aria-label="Filter dari tanggal"
@@ -780,6 +866,7 @@ export const FinancePage: React.FC = () => {
                     onChange={(e) => setStartDateFilter(e.target.value)}
                     className="h-9 text-xs"
                   />
+                  <span className="text-[11px] text-charcoal-muted shrink-0">s.d.</span>
                   <Input
                     type="date"
                     aria-label="Filter sampai tanggal"
@@ -1335,6 +1422,14 @@ export const FinancePage: React.FC = () => {
             onClose={() => setTxModalOpen(false)}
             categories={categories}
             onOpenCategoryManager={() => setCatModalOpen(true)}
+            activeBookId={activeBook?.id || null}
+          />
+          <FinanceImportModal
+            open={importModalOpen}
+            onClose={() => setImportModalOpen(false)}
+            categories={categories}
+            workPrograms={workPrograms}
+            existingTransactions={scopedTransactions}
             activeBookId={activeBook?.id || null}
           />
           <FinanceCategoryModal

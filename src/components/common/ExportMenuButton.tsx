@@ -11,6 +11,7 @@ export interface ExportFormatAvailability {
 
 interface ExportMenuButtonProps {
   onExport: (format: ExportFormat, scope: 'filtered' | 'all') => Promise<void> | void
+  onExportExcel?: (scope: 'filtered' | 'all') => Promise<void> | void
   hasActiveFilter?: boolean
   filteredCount?: number
   totalCount?: number
@@ -21,6 +22,7 @@ interface ExportMenuButtonProps {
 
 export const ExportMenuButton: React.FC<ExportMenuButtonProps> = ({
   onExport,
+  onExportExcel,
   hasActiveFilter = false,
   filteredCount,
   totalCount,
@@ -31,7 +33,7 @@ export const ExportMenuButton: React.FC<ExportMenuButtonProps> = ({
   const { toast } = useToast()
   const [open, setOpen] = useState(false)
   const [scope, setScope] = useState<'filtered' | 'all'>('filtered')
-  const [exportingFormat, setExportingFormat] = useState<ExportFormat | null>(null)
+  const [exportingFormat, setExportingFormat] = useState<ExportFormat | 'xlsx' | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -73,6 +75,28 @@ export const ExportMenuButton: React.FC<ExportMenuButtonProps> = ({
       toast({
         title: `Gagal Ekspor ${format.toUpperCase()}`,
         description: err instanceof Error ? err.message : 'Terjadi kesalahan saat mengekspor data.',
+        variant: 'error',
+      })
+    } finally {
+      setExportingFormat(null)
+    }
+  }
+
+  const handleSelectExcel = async () => {
+    if (!onExportExcel || exportingFormat !== null) return
+    setExportingFormat('xlsx')
+    try {
+      await onExportExcel(effectiveScope)
+      setOpen(false)
+      toast({
+        title: 'Ekspor Excel Berhasil',
+        description: 'Berkas Excel (.xlsx) berhasil diunduh.',
+        variant: 'success',
+      })
+    } catch (err) {
+      toast({
+        title: 'Gagal Ekspor Excel',
+        description: err instanceof Error ? err.message : 'Terjadi kesalahan saat mengekspor Excel.',
         variant: 'error',
       })
     } finally {
@@ -158,6 +182,26 @@ export const ExportMenuButton: React.FC<ExportMenuButtonProps> = ({
                 </button>
               </div>
             </div>
+          )}
+
+          {onExportExcel && (
+            <button
+              type="button"
+              role="menuitem"
+              disabled={exportingFormat !== null}
+              onClick={handleSelectExcel}
+              className="w-full flex items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition-colors hover:bg-warm-100 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <span className="mt-0.5 shrink-0">
+                <FileSpreadsheet className="h-3.5 w-3.5 text-sage-800" />
+              </span>
+              <span className="min-w-0">
+                <span className="block font-medium text-charcoal">Excel (.xlsx)</span>
+                <span className="block text-[10px] text-charcoal-muted leading-tight mt-0.5">
+                  Ringkasan, Daftar Transaksi & Rekap Kategori
+                </span>
+              </span>
+            </button>
           )}
 
           {formatItems.map((item) => {
